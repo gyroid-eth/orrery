@@ -698,7 +698,8 @@ def _approval_image(harness, child):
     if not argv:
         return None
     if harness == 'dsh':
-        return len(argv) > 1 and argv[1].endswith('/node_modules/@deepseek-ai/dsh/lib/bin.js')
+        # Bind the exact Node entry point, not just the executable.
+        return argv[1] if len(argv) > 1 and argv[1].endswith('/node_modules/@deepseek-ai/dsh/lib/bin.js') else False
     return (argv[1:3] in (['-m', 'hermes_cli'], ['-m', 'hermes_cli.main'])
             or len(argv) > 1 and (argv[1] == 'hermes' or argv[1].endswith(('/hermes', '/hermes_cli/main.py'))))
 
@@ -728,15 +729,25 @@ def wrapped_approval_identity(harness, pane_pid, pane_tty):
         if match is None:
             return None
         if match:
-            matches.append(entry)
+            matches.append((entry, match))
     if len(matches) != 1:
         return None
-    child = matches[0]
+    child, image = matches[0]
     identity = (pane_pid, pane_tty, shell['birth'], child['pid'], child['birth'])
     proof = _wrapped_foreground(identity)
     if proof and proof[0] == shell and proof[1] == child:
-        return (*identity, child['executable'], child['group'], tuple(proof[2]))
+        bound = (*identity, child['executable'], child['group'], tuple(proof[2]))
+        return (*bound, image) if harness == 'dsh' else bound
     return None
+
+
+def wrapped_dsh_foreground(identity):
+    """Verify the pinned editor at the first byte without a process-table scan."""
+    proof = _wrapped_foreground(identity[:5])
+    if not proof:
+        return False
+    _, child, ancestors = proof
+    return (child['executable'], child['group'], tuple(ancestors), _approval_image('dsh', child)) == identity[5:]
 
 
 def wrapped_claude_foreground(identity):

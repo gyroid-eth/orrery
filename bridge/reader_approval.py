@@ -1118,8 +1118,14 @@ class ApprovalCoordinator:
                 raise ApprovalNotSent('dsh_approval_changed')
             if not current():
                 raise ApprovalNotSent('admission_refused')
+
+            def screen_matches(text):
+                menu = parse_dsh_approval(text, 'dsh', 'dsh')
+                return menu == parsed and self._digest(snapshot, menu) == row['digest']
+
             try:
-                await self.bridge.approval_keys_locked(pane, keys, authorize=current)
+                await self.bridge.approval_keys_locked(
+                    pane, keys, authorize=current, dsh_retry=(snapshot['identity'], layout, screen_matches))
                 return
             except ApprovalNotSent as exc:
                 if attempt == 1 or exc.reason != 'screen_revision_changed':

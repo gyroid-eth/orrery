@@ -1799,7 +1799,7 @@ class TmuxControlBridge:
             raise ApprovalCaptureTargetChanged
         raise RuntimeError('approval target changed')
 
-    async def approval_keys_locked(self, pane_id, keys, *, authorize=None, redraw=None):
+    async def approval_keys_locked(self, pane_id, keys, *, authorize=None, redraw=None, dsh_retry=None):
         from reader_approval import ApprovalNotSent
         args = ['send-keys', '-t', pane_id, *keys]
         stage = 'target_unavailable'
@@ -1836,6 +1836,32 @@ class TmuxControlBridge:
                 if (metadata != [expected]
                         or await asyncio.to_thread(wrapped_approval_identity, wrapped_harness, pid, tty) != foreground):
                     raise RuntimeError('approval foreground process changed before key write')
+            if dsh_retry is not None:
+                from pane_submission import wrapped_dsh_foreground
+
+                identity, layout, matches = dsh_retry
+                stage = 'dsh_approval_changed'
+                if (wrapped_harness != 'dsh' or foreground is None or authorize is None or redraw is not None
+                        or identity[-1] != foreground or '\t'.join(identity[:-1]) != captured):
+                    raise RuntimeError('dsh target changed')
+                stage = 'screen_revision_changed'
+                if revision[1] != layout or self._approval_layout_revision != layout:
+                    raise RuntimeError('dsh layout changed')
+                if self._approval_generation(pane_id)[0] > revision[0]:
+                    # Admission and process discovery can span a spinner tick.
+                    # Only a fresh matching menu can establish a later boundary.
+                    stage = 'target_unavailable'
+                    lines, final = await self._approval_command_locked(
+                        ['capture-pane', '-p', '-J', '-t', pane_id], observe_pane=pane_id)
+                    if final is None:
+                        raise RuntimeError('missing dsh capture revision')
+                    stage = 'screen_revision_changed'
+                    if final[0] <= revision[0] or final[1] != layout or self._approval_layout_revision != layout:
+                        raise RuntimeError('invalid dsh capture generation')
+                    stage = 'dsh_approval_changed'
+                    if not matches('\n'.join(lines).rstrip()):
+                        raise RuntimeError('dsh permission changed')
+                    revision = final
             if redraw is None and revision != self._approval_generation(pane_id):
                 stage = ('admission_refused' if revision is not None and revision[1] != self._approval_layout_revision
                          else 'screen_revision_changed')
@@ -1844,6 +1870,8 @@ class TmuxControlBridge:
             raise ApprovalNotSent(stage) from None
 
         def before_first():
+            if dsh_retry is not None and not wrapped_dsh_foreground(foreground):
+                raise ApprovalNotSent('foreground_changed')
             if redraw is not None and wrapped_claude_foreground(foreground) != terminal:
                 raise ApprovalNotSent('foreground_changed')
             current_check = still_current if redraw is not None else authorize
@@ -1856,7 +1884,7 @@ class TmuxControlBridge:
                 raise ApprovalNotSent('target_unavailable')
             generation = self._approval_generation(pane_id)
             if generation[1] != revision[1]:
-                raise ApprovalNotSent('admission_refused')
+                raise ApprovalNotSent('screen_revision_changed' if dsh_retry is not None else 'admission_refused')
             if generation != revision:
                 raise ApprovalNotSent('screen_revision_changed')
 

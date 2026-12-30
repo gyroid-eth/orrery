@@ -660,3 +660,72 @@ async def test_dsh_retry_capture_boundary(dsh_editor, surface, case, captures):
     finally:
         if surface is Phone:
             client.coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('surface', [Desktop, Phone])
+@pytest.mark.parametrize('case', [
+    'timer', 'body', 'reason', 'selection', 'layout', 'foreground', 'entry', 'ancestor', 'output',
+])
+async def test_dsh_timer_during_send_admission(dsh_editor, surface, case, monkeypatch):
+    bridge, state = dsh_editor
+    client = surface(bridge)
+    try:
+        view = await client.review()
+        coordinator = bridge._approval_coordinator
+        command = bridge._approval_command_locked
+        admissions, final = [], []
+
+        def tick():
+            bridge._approval_revisions[PANE] = bridge._approval_revisions.get(PANE, 0) + 1
+
+        def admit(_, args, **kwargs):
+            if args[0] == 'send-keys':
+                admissions.append(tuple(args))
+                tick()
+                state.dialog = DSH.replace('Reading… (2s', f'Reading… ({2 + len(admissions)}s')
+
+        async def capture(args, **kwargs):
+            if args[0] != 'capture-pane' or len(admissions) < 2 or len(final) == len(admissions) - 1:
+                return await command(args, **kwargs)
+            final.append((args, kwargs.get('observe_pane')))
+            if case == 'body':
+                state.dialog = state.dialog.replace('touch', 'rm')
+            elif case == 'reason':
+                state.dialog = state.dialog.replace('unsandboxed', 'different')
+            elif case == 'selection':
+                state.dialog = state.dialog.replace('❯1.', ' 1.').replace(' 2. No', '❯2. No')
+            elif case == 'layout':
+                bridge._approval_layout_revision += 1
+            result = await command(args, **kwargs)
+            if case == 'foreground':
+                state.birth = 'replaced'
+            elif case == 'entry':
+                state.argv[1] = '/other' + state.argv[1]
+            elif case == 'ancestor':
+                state.npm = True
+            return result
+
+        monkeypatch.setattr(control_server, 'admit_command', admit)
+        bridge._approval_command_locked = capture
+        if case == 'output':
+            bridge._read_ready = tick
+        outcome = await client.submit(view, 2 if surface is Desktop else 1)
+        count = 2 if case == 'output' else 1
+        assert final == [(['capture-pane', '-p', '-J', '-t', PANE], PANE)] * count
+        assert len(admissions) == count + 1
+        if case == 'timer':
+            assert outcome == ('sent' if surface is Desktop else 'accepted')
+            assert len(state.sent) == 1 and state.sent[0].endswith(b' Enter\n')
+        else:
+            assert not state.sent and PANE not in coordinator.answered
+            if case in ('body', 'reason', 'selection'):
+                assert next(iter(coordinator.receipts.values()))['state'] == 'changed'
+                assert view['token'] not in coordinator.tokens
+            else:
+                assert outcome in ('changed', 'refused')
+        if surface is Phone:
+            assert sum(map(len, client.coordinator.rates.values())) == 1
+    finally:
+        if surface is Phone:
+            client.coordinator.close()
