@@ -7,6 +7,7 @@ import json
 import re
 import secrets
 import time
+import unicodedata
 from pathlib import Path
 
 from pane_submission import HERMES_TOOL_PROGRESS, SHELLS, _row_width
@@ -350,6 +351,14 @@ def permission_matches(partial, record):
     return _pinned(partial, recorded, command_lines)
 
 
+class ApprovalCaptureRevisionChanged(RuntimeError):
+    """Only screen output raced every verified capture."""
+
+
+class ApprovalCaptureTargetChanged(RuntimeError):
+    """The pane, layout or foreground could not be held across capture."""
+
+
 class ApprovalNotSent(RuntimeError):
     """Admission failed before the first possible key byte."""
 
@@ -357,7 +366,7 @@ class ApprovalNotSent(RuntimeError):
     def reason(self):
         code = str(self)
         if code in {'target_unavailable', 'admission_refused', 'foreground_metadata_unavailable',
-                    'foreground_changed', 'screen_revision_changed'}:
+                    'foreground_changed', 'screen_revision_changed', 'dsh_approval_changed'}:
             return code
         return None
 
@@ -512,7 +521,71 @@ def _cancel_only(text, harness, command):
     return value
 
 
+def parse_dsh_approval(text, harness, command):
+    """Only the complete, one-shot dsh menu below the last composer."""
+    if harness != 'dsh' or command != 'dsh':
+        return None
+    raw = dsh_current_screen(text).split('\n')
+    indices = [i for i, line in enumerate(raw) if line.strip(' ')]
+    rows = [raw[i].strip(' ') for i in indices]
+    if rows and rows[-1] == 'esc to interrupt':
+        rows.pop()
+    status = r'([^\s·]+) · .+ · cache .+ +ctx [\d.]+% \([\d.]+[kKmM]?/[\d.]+[kKmM]?\)'
+    if rows and (model := re.fullmatch(status, rows[-1])):
+        if any(unicodedata.category(c).startswith('C') for c in model[1]):
+            return None
+        rows.pop()
+    if rows and re.fullmatch(r'[\d.kKmM]+/[\d.kKmM]+ [\d.]+%', rows[-1]):
+        rows.pop()
+    if len(rows) < 7:
+        return None
+    title, first, second, hint = rows[-4:]
+    if title == 'Allow this operation?':
+        heading, labels = 'Awaiting approval', ('Yes, allow once', 'No')
+        controls = '↑/↓ select · Enter confirm · Esc reject'
+    elif title == '要允许这次操作吗？':
+        heading, labels = '⏳ 等待审批', ('允许（仅本次）', '拒绝')
+        controls = '↑/↓ 选择 · Enter 确认 · Esc 拒绝'
+    else:
+        return None
+    # Keep physical rows for wrap detection. Only the reason may span lines.
+    question = len(rows) - 4
+    max_reason_lines = 16
+    earliest = max(0, question - max_reason_lines - 2)
+    start = next((i for i in reversed(range(earliest, question)) if rows[i].startswith('───')), None)
+    if (start is None or question - start < 3 or hint != controls
+            or not re.fullmatch(r'─{3,} ' + heading + r' · bash ─{3,}', rows[start])):
+        return None
+    if any('…' in row or '...' in row or any(unicodedata.category(c).startswith('C') for c in row)
+           for row in rows[start:]):
+        return None
+    command_row = raw[indices[start + 1]]
+    reasons = rows[start + 2:-4]
+    reason = '\n'.join(reasons)
+    body = rows[start + 1]
+    prefix = r'(?:Allow this operation with [\w-]+ permissions: |[\u3400-\u9fff][^:：]+： *)'
+    if (_row_width(command_row) >= _row_width(raw[indices[start]])
+            or len(body) > 8192 or len(reason) > 4096
+            or indices[question] - indices[start + 1] != len(reasons) + 1
+            or not re.fullmatch(prefix + r'\S.*', reasons[0])
+            or any(re.match(prefix + r'|❯|[0-9]+\. |Allow this operation\?|要允许这次操作吗？|↑/↓', line)
+                   for line in reasons[1:])):
+        return None
+    options = (first, second)
+    selected = [i for i, row in enumerate(options, 1) if row.startswith('❯')]
+    if len(selected) != 1 or any(row.removeprefix('❯') != f'{i}. {label}'
+                                 for i, (row, label) in enumerate(zip(options, labels), 1)):
+        return None
+    # Bind the complete request, excluding the live token counter and timer.
+    digest = hashlib.sha256(json.dumps(rows[start:-3]).encode()).hexdigest()
+    return dict(kind='permission', harness='dsh', tool='bash', title=title, record_digest=digest,
+                body=body, reason=reason, summary=body, selected=selected[0], default=1,
+                choices=[dict(id=i, label=label) for i, label in enumerate(labels, 1)])
+
+
 def wrapped_approval_screen(text, harness):
+    if harness == 'dsh':
+        return bool(parse_dsh_approval(text, harness, harness))
     if harness == 'claude':
         return bool(parse_permission_screen(text, 'claude', 'claude'))
     if harness == 'hermes':
@@ -537,12 +610,11 @@ def parse_screen(text, command, harness=None):
         return None
     if approval := parse_hermes_approval(text, harness, command):
         return approval
-    # The dsh panel has a private active request and native decision key.
     # Treating its numbered approval rows as an ordinary question could send keys.
     if harness == 'dsh' and isinstance(text, str):
         text = dsh_current_screen(text)
         if dsh_approval_candidate(text):
-            return None
+            return parse_dsh_approval(text, harness, command)
     question = parse_question(text, harness)
     if question:
         question.update(default=question['selected'], summary=question['body'])
@@ -1021,6 +1093,44 @@ class ApprovalCoordinator:
                 raise
             raise RuntimeError('question input already started') from None
 
+    async def _retry_dsh_permission(self, pane, keys, snapshot, parsed, row, layout, *, check, current):
+        # The first send was refused before its first byte. A timer tick can
+        # race the next capture too. Never retry an uncertain write.
+        for attempt in range(2):
+            if not current() or (check is not None and not await check()):
+                raise ApprovalNotSent('admission_refused')
+            if (self.bridge._approval_generation(pane)[1] != layout
+                    or not self.harness_resolver or await self.harness_resolver(pane) != 'dsh'):
+                raise ApprovalNotSent('dsh_approval_changed')
+            try:
+                fresh = await self.bridge.approval_capture_locked(pane, wrapped_harness='dsh')
+            except ApprovalCaptureRevisionChanged:
+                if attempt == 1:
+                    raise ApprovalNotSent('screen_revision_changed') from None
+                continue
+            except ApprovalCaptureTargetChanged:
+                raise ApprovalNotSent('dsh_approval_changed') from None
+            except RuntimeError:
+                raise ApprovalNotSent('target_unavailable') from None
+            verified = parse_dsh_approval(fresh['text'], 'dsh', fresh['command'])
+            if (fresh['identity'] != snapshot['identity'] or self.bridge._approval_generation(pane)[1] != layout
+                    or verified != parsed or self._digest(fresh, verified) != row['digest']):
+                raise ApprovalNotSent('dsh_approval_changed')
+            if not current():
+                raise ApprovalNotSent('admission_refused')
+
+            def screen_matches(text):
+                menu = parse_dsh_approval(text, 'dsh', 'dsh')
+                return menu == parsed and self._digest(snapshot, menu) == row['digest']
+
+            try:
+                await self.bridge.approval_keys_locked(
+                    pane, keys, authorize=current, dsh_retry=(snapshot['identity'], layout, screen_matches))
+                return
+            except ApprovalNotSent as exc:
+                if attempt == 1 or exc.reason != 'screen_revision_changed':
+                    raise
+
     async def _redrawn_permission_keys(self, pane, keys, snapshot, row, *, check, current):
         if self.harness_resolver and await self.harness_resolver(pane) != snapshot['harness']:
             raise ApprovalNotSent('admission_refused')
@@ -1074,6 +1184,10 @@ class ApprovalCoordinator:
                         return dict(state='unavailable', message='Pane unavailable')
                     snapshot = await self._capture(pane)
                     parsed = self._parse(snapshot)
+                    wrapped_dsh = (parsed and parsed['kind'] == 'permission' and parsed.get('harness') == 'dsh'
+                                   and isinstance(snapshot['identity'][-1], tuple))
+                    if wrapped_dsh:
+                        layout = self.bridge._approval_generation(pane)[1]
                     if parsed is None and original['kind'] == 'question':
                         await asyncio.sleep(.1)  # Perhaps half drawn: read once more.
                         snapshot = await self._capture(pane)
@@ -1143,17 +1257,21 @@ class ApprovalCoordinator:
                         guard = {}
                         if callable(record_current):
                             guard['authorize'] = lambda: current() and record_current()
-                        elif hermes or parsed['kind'] in ('command', 'mcp'):
+                        elif (hermes or parsed['kind'] in ('command', 'mcp')
+                              or parsed['kind'] == 'permission' and parsed.get('harness') == 'dsh'):
                             guard['authorize'] = current
                         try:
                             await self.bridge.approval_keys_locked(pane, keys, **guard)
                         except ApprovalNotSent as exc:
-                            if (hermes or exc.reason != 'screen_revision_changed' or parsed['kind'] != 'permission'
-                                    or not isinstance(snapshot['identity'][-1], tuple)):
+                            if wrapped_dsh and exc.reason == 'screen_revision_changed':
+                                await self._retry_dsh_permission(
+                                    pane, keys, snapshot, parsed, row, layout, check=check, current=current)
+                            elif (parsed.get('harness') == 'claude' and exc.reason == 'screen_revision_changed'
+                                  and parsed['kind'] == 'permission' and isinstance(snapshot['identity'][-1], tuple)):
+                                await self._redrawn_permission_keys(
+                                    pane, keys, snapshot, row, check=check, current=current)
+                            else:
                                 raise
-
-                            await self._redrawn_permission_keys(
-                                pane, keys, snapshot, row, check=check, current=current)
                     result = dict(state='sent', message='Response sent · Waiting for terminal', logWarning=warning)
         except ApprovalNotSent as exc:
             # Admission/revision checks failed before any possible key byte.
@@ -1166,6 +1284,11 @@ class ApprovalCoordinator:
                 message = 'Response not sent — terminal redrew before input. Review the question and try again.'
             result = (self._hermes_changed(pane) if hermes else
                       dict(state='refused', message=message, retryable=True))
+            if refusal_reason == 'dsh_approval_changed':
+                self.tokens.pop(token, None)
+                if self.screens.get(pane) is row:
+                    del self.screens[pane]
+                result = dict(state='changed', message='Approval changed — review again')
         except (Exception, asyncio.CancelledError):
             message = ('Response not sent — could not verify the current question. Please try again.'
                        if dsh_question else 'Response not sent')

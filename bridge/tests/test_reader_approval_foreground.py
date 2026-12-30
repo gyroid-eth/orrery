@@ -1,5 +1,6 @@
 """Reader approvals require the shell's live foreground editor."""
 import contextlib
+import json
 from dataclasses import replace
 import os
 from types import SimpleNamespace
@@ -56,11 +57,12 @@ def foreground(monkeypatch, tmp_path):
     monkeypatch.setattr(submission._core, 'editor_has_terminal_input', lambda *_: state.input)
     monkeypatch.setattr(mobile_input.OSObserver, 'process', process)
 
-    async def command(args, *, limit=65536):
+    async def command(args, *, limit=65536, observe_pane=None):
         if args[0] == 'capture-pane':
             if state.wrapped_capture and state.replace_during_capture:
                 state.birth = 'editor-replaced'
-            return state.dialog.splitlines()
+            lines = state.dialog.splitlines()
+            return lines if observe_pane is None else (lines, bridge._approval_generation(observe_pane))
         assert args[:3] == ['display-message', '-p', '-t']
         pane, fields = args[3:]
         state.wrapped_capture = '#{pane_tty}' in fields
@@ -125,8 +127,8 @@ class Desktop:
     async def review(self):
         return await self.request('inspect')
 
-    async def submit(self, view):
-        return (await self.request('answer', token=view['token'], choice=2, operation='fixture'))['state']
+    async def submit(self, view, choice=2):
+        return (await self.request('answer', token=view['token'], choice=choice, operation='fixture'))['state']
 
 
 @pytest.fixture(params=['linux', 'darwin'])
@@ -319,10 +321,10 @@ class Phone:
         self.revision = preview['target']['revision']
         return preview.get('approval', {'state': 'terminal'})
 
-    async def submit(self, view):
+    async def submit(self, view, choice=2):
         prepared = await self.coordinator.request('prepare', dict(
-            self.scope, choice=self.choice, revision=self.revision, text='No',
-            question={'token': view['token'], 'choice': 2},
+            self.scope, choice=self.choice, revision=self.revision, text=view['choices'][choice - 1]['label'],
+            question={'token': view['token'], 'choice': choice},
         ))
         receipt = await self.coordinator.request('commit', dict(
             self.scope, intent=prepared['intent'], confirmation=prepared['confirmation'],
@@ -383,3 +385,347 @@ async def test_nonprimary_split_cannot_reuse_the_primary_foreground(foreground):
     view = await client.request('inspect', pane='%4')
     assert view['state'] == 'terminal' and 'token' not in view
     assert not state.sent
+
+
+# dsh 0.16.1, anonymized; status truncation is outside the request.
+DSH = """    Bash(touch /var/tmp/fixture/probe.txt)
+   ⎿ Running… (0s)
+
+  ● Reading… (2s · ↓ ↑ 18.2k · ↓ 0 tokens · thinking)
+
+    ─────────────────────── Awaiting approval · bash ───────────────────────
+
+      touch /var/tmp/fixture/probe.txt
+    Allow this operation with danger-full-access permissions: The user asked
+    me to create /var/tmp/fixture/probe.txt, which is outside the
+    session workspace, so it needs unsandboxed execution approval.
+    Allow this operation?
+
+
+    ❯1. Yes, allow once
+     2. No
+
+    ↑/↓ select · Enter confirm · Esc reject
+                                                                18k/1.0M 1.8%
+   deepseek-… · h… · cache 6 · ≈¥0.01 … ·project…       ctx 1.8% (18k/1.0m)
+   esc to interrupt"""
+
+
+@pytest.fixture
+def dsh_editor(shell_editor):
+    bridge, state = shell_editor
+    state.program, state.provider, state.image = 'dsh', 'dsh', 'node'
+    state.argv = ['node', '/fixture/node_modules/@deepseek-ai/dsh/lib/bin.js']
+    state.dialog = DSH
+    return bridge, state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('surface', [Desktop, Phone])
+@pytest.mark.parametrize('selected,choice', [(1, 1), (1, 2), (2, 1), (2, 2)])
+@pytest.mark.parametrize('chinese', [False, True])
+async def test_dsh_two_choices(dsh_editor, surface, selected, choice, chinese, monkeypatch):
+    bridge, state = dsh_editor
+    if selected == 2:
+        state.dialog = DSH.replace('❯1.', ' 1.').replace(' 2. No', '❯2. No')
+    if chinese:
+        state.dialog = (state.dialog.replace('Awaiting approval', '⏳ 等待审批')
+                        .replace('Allow this operation?', '要允许这次操作吗？')
+                        .replace('Yes, allow once', '允许（仅本次）').replace('2. No', '2. 拒绝')
+                        .replace('select · Enter confirm · Esc reject', '选择 · Enter 确认 · Esc 拒绝'))
+    client = surface(bridge)
+    try:
+        view = await client.review()
+        assert view['state'] == 'ready' and view['body'] == 'touch /var/tmp/fixture/probe.txt'
+        assert view['selected'] == selected and view['default'] == 1
+        assert view['reason'].splitlines() == [
+            'Allow this operation with danger-full-access permissions: The user asked',
+            'me to create /var/tmp/fixture/probe.txt, which is outside the',
+            'session workspace, so it needs unsandboxed execution approval.',
+        ]
+        labels = ['允许（仅本次）', '拒绝'] if chinese else ['Yes, allow once', 'No']
+        assert [option['label'] for option in view['choices']] == labels
+        if surface is Phone and os.environ.get('ORRERY_TEST_TELEMETRY_ROOT'):
+            monkeypatch.syspath_prepend(os.environ['ORRERY_TEST_TELEMETRY_ROOT'])
+            from dashboard.mobile_input import _checked_approval
+            _checked_approval(view)
+        state.dialog = state.dialog.replace('Reading… (2s', 'Reading… (3s')
+        assert await client.submit(view, choice) == ('sent' if surface is Desktop else 'accepted')
+        move = {0: b'', 1: b'Down ', -1: b'Up '}[choice - selected]
+        assert len(state.sent) == 1 and state.sent[0].endswith(b' ' + move + b'Enter\n')
+        assert bool(move) == (b'Down ' in state.sent[0] or b'Up ' in state.sent[0])
+    finally:
+        if surface is Phone:
+            client.coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('field,value', [
+    ('argv', ['node']), ('argv', ['node', 'other.js']), ('ambiguous', True),
+    ('missing', True), ('replace_during_capture', True),
+])
+async def test_dsh_unverified_editor(dsh_editor, field, value):
+    bridge, state = dsh_editor
+    setattr(state, field, value)
+    assert 'token' not in await Desktop(bridge).review()
+    assert not state.sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['reason', 'birth'])
+async def test_dsh_recheck(dsh_editor, change):
+    bridge, state = dsh_editor
+    state.image = 'dsh'
+    client = Desktop(bridge)
+    view = await client.review()
+    if change == 'reason':
+        state.dialog = DSH.replace('unsandboxed', 'different')
+    else:
+        state.replace_on_send = ('birth', 'replaced')
+    assert await client.submit(view) in ('changed', 'refused')
+    assert not state.sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('field', ['touch', 'unsandboxed'])
+async def test_dsh_phone_masks_body_and_wrapped_reason(dsh_editor, field):
+    bridge, state = dsh_editor
+    state.dialog = DSH.replace(field, 'token=fixture123456789')
+    client = Phone(bridge)
+    try:
+        card = await client.review()
+        assert card['state'] == 'terminal' and 'complete request' in card['message']
+        assert 'token' not in card and 'choices' not in card
+        assert 'fixture123456789' not in str(card)
+        assert not state.sent
+    finally:
+        client.coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('wrapped', ['Bearer\nfixture123', 'token=abc\ndef', 'to\nken=fixture123'])
+async def test_dsh_phone_hides_entire_reason_for_split_secret(dsh_editor, wrapped):
+    bridge, state = dsh_editor
+    state.dialog = DSH.replace('unsandboxed', wrapped)
+    client = Phone(bridge)
+    try:
+        card = await client.review()
+        assert card['state'] == 'terminal' and card['reason'] == ''
+        assert 'token' not in card and 'choices' not in card
+        assert all(part not in str(card) for part in ('fixture123', 'abc', 'def'))
+        assert not state.sent
+    finally:
+        client.coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('surface', [Desktop, Phone])
+@pytest.mark.parametrize('case', [
+    'one', 'two', 'limit', 'body', 'reason', 'selection', 'foreground', 'layout',
+    'harness', 'invalid', 'incomplete', 'ack', 'timeout',
+])
+async def test_dsh_timer_before_first_byte(dsh_editor, surface, case):
+    bridge, state = dsh_editor
+    client = surface(bridge)
+    try:
+        view = await client.review()
+        coordinator = bridge._approval_coordinator
+        attempts = []
+        send = bridge.approval_keys_locked
+
+        async def counted(pane, keys, **kwargs):
+            attempts.append(tuple(keys))
+            await send(pane, keys, **kwargs)
+            if case == 'ack':
+                raise RuntimeError('missing acknowledgement')
+            if case == 'timeout':
+                raise TimeoutError
+
+        def redraw():
+            if len(attempts) > {'two': 2, 'limit': 3}.get(case, 1):
+                return
+            bridge._approval_revisions[PANE] = bridge._approval_revisions.get(PANE, 0) + 1
+            state.dialog = DSH.replace('Reading… (2s', f'Reading… ({2 + len(attempts)}s')
+            if case == 'body':
+                state.dialog = state.dialog.replace('probe.txt', 'other.txt')
+            elif case == 'reason':
+                state.dialog = state.dialog.replace('unsandboxed', 'different')
+            elif case == 'incomplete':
+                state.dialog = state.dialog.replace('Esc reject', 'Esc…')
+            elif case == 'selection':
+                state.dialog = state.dialog.replace('❯1.', ' 1.').replace(' 2. No', '❯2. No')
+            elif case == 'foreground':
+                state.birth = 'new-editor'
+            elif case == 'harness':
+                state.program = 'codex'
+            elif case == 'invalid':
+                if surface is Phone:
+                    client.coordinator.clock = lambda: float('inf')
+                else:
+                    coordinator.tokens.pop(view['token'])
+
+        async def capture(*args, **kwargs):
+            snapshot = await original_capture(*args, **kwargs)
+            if case == 'layout' and attempts:
+                bridge._approval_layout_revision += 1
+            return snapshot
+
+        original_capture = bridge.approval_capture_locked
+        bridge.approval_capture_locked = capture
+        bridge.approval_keys_locked = counted
+        bridge._read_ready = redraw
+        outcome = await client.submit(view, 2 if surface is Desktop else 1)
+        receipt = next(iter(coordinator.receipts.values()))
+        if case in ('one', 'two', 'ack', 'timeout'):
+            assert len(attempts) == (3 if case == 'two' else 2)
+            assert len(set(attempts)) == 1 and len(state.sent) == 1
+            assert state.sent[0].endswith(b' Down Enter\n' if surface is Desktop else b' Enter\n')
+            if case in ('ack', 'timeout'):
+                assert outcome == 'unknown'
+            else:
+                assert outcome == ('sent' if surface is Desktop else 'accepted')
+            if surface is Phone:
+                assert sum(map(len, client.coordinator.rates.values())) == 1
+        else:
+            assert not state.sent and PANE not in coordinator.answered
+            assert len(attempts) == (3 if case == 'limit' else 1)
+            if case in ('limit', 'invalid'):
+                assert receipt['state'] == outcome == 'refused'
+            else:
+                assert receipt['state'] == 'changed' and view['token'] not in coordinator.tokens
+                assert outcome == ('changed' if surface is Desktop else 'refused')
+    finally:
+        if surface is Phone:
+            client.coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('surface', [Desktop, Phone])
+@pytest.mark.parametrize('case,captures', [
+    ('before-end', 1), ('recover', 4), ('exhaust', 6), ('layout', 1),
+    ('metadata', 1), ('foreground', 1), ('unavailable', 1),
+])
+async def test_dsh_retry_capture_boundary(dsh_editor, surface, case, captures):
+    bridge, state = dsh_editor
+    client = surface(bridge)
+    try:
+        view = await client.review()
+        coordinator = bridge._approval_coordinator
+        command = bridge._approval_command_locked
+        observed = []
+
+        def tick():
+            bridge._approval_revisions[PANE] = bridge._approval_revisions.get(PANE, 0) + 1
+
+        def first_byte():
+            if not observed:
+                tick()  # Require a fresh wrapped capture before any input.
+
+        async def race(args, **kwargs):
+            if args[0] != 'capture-pane' or not bridge._approval_revisions.get(PANE):
+                return await command(args, **kwargs)
+            observed.append(kwargs.get('observe_pane'))
+            if case == 'unavailable':
+                raise RuntimeError('capture unavailable')
+            if case == 'before-end':
+                tick()
+            result = await command(args, **kwargs)
+            if case == 'layout':
+                bridge._approval_layout_revision += 1
+            elif case == 'metadata':
+                state.width = '100'
+            elif case == 'foreground':
+                state.birth = 'different'
+            elif case == 'exhaust' or (case == 'recover' and len(observed) <= 3):
+                tick()  # After %end: never substitute the current generation.
+            return result
+
+        bridge._read_ready = first_byte
+        bridge._approval_command_locked = race
+        outcome = await client.submit(view)
+        assert observed == [PANE] * captures
+        if case in ('before-end', 'recover'):
+            assert outcome == ('sent' if surface is Desktop else 'accepted')
+            assert len(state.sent) == 1 and state.sent[0].endswith(b' Down Enter\n')
+        else:
+            assert not state.sent and PANE not in coordinator.answered
+            receipt = next(iter(coordinator.receipts.values()))
+            if case in ('unavailable', 'exhaust'):
+                assert outcome == receipt['state'] == 'refused'
+                log = bridge.config.history_dir / 'approval-actions.jsonl'
+                reason = 'target_unavailable' if case == 'unavailable' else 'screen_revision_changed'
+                assert json.loads(log.read_text().splitlines()[-1])['refusal_reason'] == reason
+            else:
+                assert receipt['state'] == 'changed' and view['token'] not in coordinator.tokens
+    finally:
+        if surface is Phone:
+            client.coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('surface', [Desktop, Phone])
+@pytest.mark.parametrize('case', [
+    'timer', 'body', 'reason', 'selection', 'layout', 'foreground', 'entry', 'ancestor', 'output',
+])
+async def test_dsh_timer_during_send_admission(dsh_editor, surface, case, monkeypatch):
+    bridge, state = dsh_editor
+    client = surface(bridge)
+    try:
+        view = await client.review()
+        coordinator = bridge._approval_coordinator
+        command = bridge._approval_command_locked
+        admissions, final = [], []
+
+        def tick():
+            bridge._approval_revisions[PANE] = bridge._approval_revisions.get(PANE, 0) + 1
+
+        def admit(_, args, **kwargs):
+            if args[0] == 'send-keys':
+                admissions.append(tuple(args))
+                tick()
+                state.dialog = DSH.replace('Reading… (2s', f'Reading… ({2 + len(admissions)}s')
+
+        async def capture(args, **kwargs):
+            if args[0] != 'capture-pane' or len(admissions) < 2 or len(final) == len(admissions) - 1:
+                return await command(args, **kwargs)
+            final.append((args, kwargs.get('observe_pane')))
+            if case == 'body':
+                state.dialog = state.dialog.replace('touch', 'rm')
+            elif case == 'reason':
+                state.dialog = state.dialog.replace('unsandboxed', 'different')
+            elif case == 'selection':
+                state.dialog = state.dialog.replace('❯1.', ' 1.').replace(' 2. No', '❯2. No')
+            elif case == 'layout':
+                bridge._approval_layout_revision += 1
+            result = await command(args, **kwargs)
+            if case == 'foreground':
+                state.birth = 'replaced'
+            elif case == 'entry':
+                state.argv[1] = '/other' + state.argv[1]
+            elif case == 'ancestor':
+                state.npm = True
+            return result
+
+        monkeypatch.setattr(control_server, 'admit_command', admit)
+        bridge._approval_command_locked = capture
+        if case == 'output':
+            bridge._read_ready = tick
+        outcome = await client.submit(view, 2 if surface is Desktop else 1)
+        count = 2 if case == 'output' else 1
+        assert final == [(['capture-pane', '-p', '-J', '-t', PANE], PANE)] * count
+        assert len(admissions) == count + 1
+        if case == 'timer':
+            assert outcome == ('sent' if surface is Desktop else 'accepted')
+            assert len(state.sent) == 1 and state.sent[0].endswith(b' Enter\n')
+        else:
+            assert not state.sent and PANE not in coordinator.answered
+            if case in ('body', 'reason', 'selection'):
+                assert next(iter(coordinator.receipts.values()))['state'] == 'changed'
+                assert view['token'] not in coordinator.tokens
+            else:
+                assert outcome in ('changed', 'refused')
+        if surface is Phone:
+            assert sum(map(len, client.coordinator.rates.values())) == 1
+    finally:
+        if surface is Phone:
+            client.coordinator.close()
