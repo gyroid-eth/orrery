@@ -28,7 +28,7 @@ const ACTIONS=[
   {id:'view',icon:'focus-neighbors',kind:'panel',name:'Mini graph view',description:'Choose Lineage, Focus or Planetarium.'},
   {id:'order',icon:'users',kind:'check',name:'Order',description:'Mail order: timeline or by recipient.'},
   {id:'filter',icon:'filter',kind:'panel',name:'Filter',description:'Filter Mail by agent or pair.'},
-  {id:'worktrees',icon:'folder',name:'Worktrees',description:'View Git worktrees and their agents.'},
+  {id:'worktrees',icon:'git-branch',name:'Worktrees',description:'View Git worktrees and their agents.'},
   {id:'view-lineage',icon:'lineage',kind:'radio',name:'Lineage',mode:'orrery'},
   {id:'view-focus',icon:'focus-neighbors',kind:'radio',name:'Focus',mode:'network'},
   {id:'view-planetarium',icon:'ringed-planet',kind:'radio',name:'Planetarium',mode:'telemetry'},

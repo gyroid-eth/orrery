@@ -59,6 +59,10 @@ def test_one_origin_and_no_old_controls(tour_browser):
 def test_click_opens_a_fan_inside_the_mail_pane(tour_browser):
     _, evaluate = tour_browser
     open_goo(evaluate)
+    assert evaluate("""(()=>{
+      const button=document.querySelector('#gooUI [data-goo="worktrees"]');
+      return [button.title,button.dataset.icon,button.querySelectorAll('svg circle').length];
+    })()""") == ['Worktrees', 'git-branch', 3]
     state = evaluate("""(()=>{
       const pane=document.getElementById('mailRail').getBoundingClientRect();
       const head=document.querySelector('.mail-head').getBoundingClientRect();
