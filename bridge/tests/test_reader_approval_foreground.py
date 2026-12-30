@@ -498,3 +498,19 @@ async def test_dsh_phone_masks_body_and_wrapped_reason(dsh_editor, field):
         assert not state.sent
     finally:
         client.coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('wrapped', ['Bearer\nfixture123', 'token=abc\ndef', 'to\nken=fixture123'])
+async def test_dsh_phone_hides_entire_reason_for_split_secret(dsh_editor, wrapped):
+    bridge, state = dsh_editor
+    state.dialog = DSH.replace('unsandboxed', wrapped)
+    client = Phone(bridge)
+    try:
+        card = await client.review()
+        assert card['state'] == 'terminal' and card['reason'] == ''
+        assert 'token' not in card and 'choices' not in card
+        assert all(part not in str(card) for part in ('fixture123', 'abc', 'def'))
+        assert not state.sent
+    finally:
+        client.coordinator.close()

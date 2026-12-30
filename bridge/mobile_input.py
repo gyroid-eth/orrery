@@ -94,6 +94,11 @@ def _approval_preview(approval, envelope):
     reason = full_reason[:4096]
     legacy_permission = approval['kind'] == 'permission' and approval.get('harness') not in ('hermes', 'dsh')
     visible_reason = reason if legacy_permission else terminal_display(reason)
+    if not legacy_permission and '\n' in reason:
+        # A terminal wrap can split a key or its value. Never expose the unmasked tail.
+        joined = (reason.replace('\n', ' '), reason.replace('\n', ''))
+        if visible_reason != reason or any(terminal_display(text) != text for text in joined):
+            visible_reason = ''
     message = 'Approval needs terminal review — the command is too long to review here'
     incomplete = 'Approval needs terminal review — the complete request cannot be shown here'
     if approval['state'] == 'ready':
