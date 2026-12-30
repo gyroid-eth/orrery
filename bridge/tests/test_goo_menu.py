@@ -421,6 +421,35 @@ def test_hidden_graph_disables_the_graph_keys_but_not_planetarium_or_filter(tour
     assert evaluate("document.getElementById('gooCount').hidden") is True
 
 
+@pytest.mark.parametrize('narrow', [False, True])
+def test_bubble_clearance(tour_browser, narrow):
+    _, evaluate = tour_browser
+    if narrow:
+        evaluate("document.querySelector('.grid').style.setProperty('--mail-track','260px');"
+                 "window.dispatchEvent(new Event('resize'));true")
+        assert wait(evaluate, "Math.abs(mailRail.getBoundingClientRect().width-260)<2")
+    open_goo(evaluate)
+    for count in (0, 12):
+        state = evaluate("""(()=>{
+          const badge=document.querySelector('.mail-attention-badge');
+          badge.hidden=false;
+          badge.querySelector('.mail-attention-count').textContent='%d';
+          const rect=e=>e.getBoundingClientRect();
+          const items=[...document.querySelectorAll('.goo-bubble.is-present')].map(rect);
+          const controls=[...document.querySelectorAll('.mail-head button:not(.goo-bubble),.mail-head .tag')].map(rect).filter(r=>r.width);
+          const pane=rect(document.getElementById('mailRail'));
+          const gap=(a,b)=>Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom);
+          return {count:items.length, badgeWidth:rect(badge).width,
+            badge:Math.min(...items.map(r=>gap(r,rect(badge)))),
+            controls:Math.min(...items.flatMap(r=>controls.map(c=>gap(r,c)))),
+            pairs:Math.min(...items.flatMap((r,i)=>items.slice(i+1).map(s=>gap(r,s)))),
+            inside:items.every(r=>r.left>=pane.left&&r.right<=pane.right&&r.top>=pane.top&&r.bottom<=pane.bottom)};
+        })()""" % count)
+        assert state['badgeWidth'] > 0
+        assert state['count'] == 10 and state['inside']
+        assert min(state['badge'], state['controls'], state['pairs']) >= 2, state
+
+
 def test_ten_bubbles_stay_inside_a_260px_short_pane(tour_browser):
     client, evaluate = tour_browser
     client.call('Emulation.setDeviceMetricsOverride', width=1200, height=520,
@@ -434,11 +463,9 @@ def test_ten_bubbles_stay_inside_a_260px_short_pane(tour_browser):
       const pane=document.getElementById('mailRail').getBoundingClientRect();
       const bubbles=[...document.querySelectorAll('.goo-bubble:not([hidden])')];
       const items=bubbles.map(b=>b.getBoundingClientRect());
-      const labels=bubbles.map(b=>b.getAttribute('aria-label')||'');
       const pairs=[];
       items.forEach((a,i)=>items.slice(i+1).forEach((b,j)=>{
         const k=i+1+j;
-        if(labels[i].startsWith('Zoom')&&labels[k].startsWith('Zoom'))return;
         const dx=(a.left+a.right-b.left-b.right)/2;
         const dy=(a.top+a.bottom-b.top-b.bottom)/2;
         if(Math.hypot(dx,dy)<(a.width+b.width)/2-1)pairs.push([i,k]);
@@ -487,11 +514,10 @@ def test_fan_stays_within_130px_of_the_origin(tour_browser):
         return [b.dataset.goo,Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy)];
       }));})()""")
     assert distances and max(distances.values()) <= 130, distances
-    for distance in distances.values():
-        assert min(abs(distance - 74), abs(distance - 116)) <= 1, distances
+    assert min(distances.values()) >= 40, distances
 
 
-def test_arrow_keys_walk_the_two_arcs_in_order(tour_browser):
+def test_arrow_keys_walk_the_bubbles_in_order(tour_browser):
     _, evaluate = tour_browser
     evaluate("document.getElementById('gooAnchor').focus()")
     evaluate("document.getElementById('gooAnchor').dispatchEvent("
