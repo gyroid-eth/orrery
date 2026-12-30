@@ -211,3 +211,15 @@ def test_keyboard_worktrees_and_escape_in_masked_frame(tour_browser):
     assert evaluate("document.activeElement.id") == 'networkClose'
     key('Escape', 27)
     assert wait(evaluate, "!networkOverlay.classList.contains('on')&&document.activeElement===gooAnchor")
+
+
+@pytest.mark.parametrize('tour_browser', ['dashboard_page'], indirect=True)
+def test_parent_escape_ignores_ime_and_accepts_keycode_27(tour_browser):
+    _, evaluate = tour_browser
+    evaluate("openNetwork('worktrees')")
+    for fields in ("key:'Escape',keyCode:229", "key:'Escape',keyCode:27,isComposing:true"):
+        evaluate(f"window.dispatchEvent(new KeyboardEvent('keydown',{{{fields}}}))")
+        assert evaluate(OPEN)['network']
+    evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{keyCode:27}))")
+    assert not evaluate(OPEN)['network']
+    assert evaluate("document.activeElement.id") == 'gooAnchor'

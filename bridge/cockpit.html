@@ -17943,9 +17943,13 @@ window.addEventListener('keydown',event=>{
   if(!event.defaultPrevented&&isFindShortcut(event)&&activeSession()&&!document.querySelector('.overlay.on,[aria-modal="true"]:not(.overlay,[hidden])')&&conversationView.find()){
     event.preventDefault();return;
   }
-  if(event.key==='Escape'){
+  const networkEscape=networkOverlay.classList.contains('on')&&event.keyCode===27;
+  if(event.key==='Escape'||networkEscape){
     if(document.querySelector('.crew-list:popover-open'))return;
-    if(networkOverlay.classList.contains('on')){event.preventDefault();closeNetwork();return;}
+    if(networkOverlay.classList.contains('on')){
+      if(event.keyCode===229)return;
+      event.preventDefault();closeNetwork();return;
+    }
     if(rosterLayer!=='normal'&&!event.defaultPrevented){
       event.preventDefault();
       if(rosterSelectMode)setRosterSelectMode(false);
