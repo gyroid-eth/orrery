@@ -230,6 +230,7 @@
     }
     function save(inkOnly=false){
       if(restoring||!key)return;
+      attachments.syncPreviews?.(reader.notes);
       if(!reader.hasReference)pending=collapsed=false;
       return persist(reader.hasReference||record.legacy?snapshot():null,inkOnly);
     }
@@ -309,6 +310,7 @@
           documentToken:note.path,isCurrent:()=>identity()===id,
           ...(image?{imageRegionProof:root.OrreryImageRegionNote.restore(image)}:{}),
           ...(pdf?{pdfRegionProof:root.OrreryPdfRegionNote.restore(pdf)}:{})})));
+        attachments.syncPreviews?.(reader.notes);
         paint();
         return true;
       }

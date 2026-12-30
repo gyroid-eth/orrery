@@ -228,6 +228,31 @@ async function compose({blob,items},data,mini=false){
  }finally{if(blob)URL.revokeObjectURL(url)}
 }
 
+// Composer thumbnails start from the existing small draft raster. Never redraw the original.
+async function pasteThumbnail(base,marks){
+ const img=new Image()
+ img.src=base
+ await img.decode()
+ const canvas=document.createElement('canvas'),g=canvas.getContext('2d')
+ const scale=Math.min(1,144/Math.max(img.width,img.height))
+ const w=canvas.width=Math.max(1,Math.round(img.width*scale))
+ const h=canvas.height=Math.max(1,Math.round(img.height*scale))
+ g.drawImage(img,0,0,w,h)
+ for(const mark of marks){
+  if(mark.ink){
+   g.save();g.scale(w/W,w/W)
+   const items=mark.ink.items.map(a=>({...a,pen:{...a.pen,w:Math.max(28,a.pen.w)}}))
+   for(const under of [true,false])replay(items,pen=>tinted(pen)===under&&g,0,true)
+   g.restore()
+  }else{
+   const [x,y,r,b]=mark.box
+   g.lineWidth=5;g.strokeStyle='#ffc565'
+   g.strokeRect(x*w/10000,y*h/10000,(r-x)*w/10000,(b-y)*h/10000)
+  }
+ }
+ return new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+}
+
 // Only card previews thicken hairlines. Never replace the saved frame or the attachment.
 const painting=new WeakMap()
 async function thumbnail(img,ink,base){
@@ -1861,5 +1886,5 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
  }}
  return api
 }
-root.OrreryInk=Object.freeze({mount,claim,discard,compose,thumbnail,instruction,raster,markdown,paper})
+root.OrreryInk=Object.freeze({mount,claim,discard,compose,thumbnail,pasteThumbnail,instruction,raster,markdown,paper})
 })(window);

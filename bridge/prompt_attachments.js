@@ -176,7 +176,38 @@
       entries=[];paint();
       return picked;
     }
+    // A composite belongs only to this row. Never replace its File or original preview.
+    const composites=new Map(),icons=new WeakMap();
+    function release(entry){
+      const prior=composites.get(entry);
+      if(prior?.url)URL.revokeObjectURL(prior.url);
+      composites.delete(entry);
+    }
+    function syncPreviews(notes){
+      if(!openImage||!entries.some(e=>e.pasteId))return;
+      const images=notes.map(n=>root.OrreryImageRegionNote?.snapshot(n.imageRegionProof));
+      for(const entry of entries){
+        if(!entry.pasteId)continue;
+        const marks=images.filter(m=>m?.target?.pasted?.id===entry.pasteId);
+        const shapes=marks.map(m=>m.ink?.items||m.box),old=composites.get(entry);
+        if(old?old.shapes.length===shapes.length&&shapes.every((s,i)=>s===old.shapes[i]):!shapes.length)continue;
+        release(entry);
+        const icon=icons.get(entry);
+        if(icon&&old?.url)icon.src=entry.preview;
+        const base=marks[0]?.thumbnail;
+        if(!base||!root.OrreryInk?.pasteThumbnail)continue;
+        const job={shapes};
+        composites.set(entry,job);
+        root.OrreryInk.pasteThumbnail(base,marks).then(blob=>{
+          if(!blob||composites.get(entry)!==job)return;
+          job.url=URL.createObjectURL(blob);
+          const img=icons.get(entry);
+          if(img)img.src=job.url;
+        }).catch(()=>{}); // Keep the original on decode or canvas failure.
+      }
+    }
     function paint(){
+      for(const entry of composites.keys())if(!entries.includes(entry))release(entry);
       list.hidden=!entries.length;
       list.replaceChildren(...entries.map(entry=>{
         const item=node('li','prompt-attachment'),label=node('span','prompt-file-name');
@@ -184,8 +215,9 @@
         let icon;
         const masked=root.OrreryDemo?.on;
         if(entry.preview&&!masked){
-          icon=node('img','prompt-file-preview');icon.src=entry.preview;icon.alt='';
+          icon=node('img','prompt-file-preview');icon.src=composites.get(entry)?.url||entry.preview;icon.alt='';
           if(openImage&&entry.pasteId){
+            icons.set(entry,icon);
             icon.tabIndex=0;icon.setAttribute('role','button');icon.setAttribute('aria-label','Open image for notes');
             icon.style.cursor='pointer';
             icon.onclick=()=>{if(mayEdit()&&entries.includes(entry))openImage(entry,icon);};
@@ -334,7 +366,7 @@
       }
     }
     return {add:files=>{if(!covered())add(files);},addPaths:paths=>{if(!covered())addPaths(paths);},
-      clear,drop,load,take,paste,get choosing(){return pickerGen!==null;},get pending(){return pending;},get entries(){return entries.slice();}};
+      clear,drop,load,take,paste,syncPreviews,get choosing(){return pickerGen!==null;},get pending(){return pending;},get entries(){return entries.slice();}};
   }
   async function upload(target,entries,beforeSave=()=>{}){
     return transfer(entries,JSON.stringify(target),async(entry,request)=>{

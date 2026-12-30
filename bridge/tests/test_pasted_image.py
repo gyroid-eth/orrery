@@ -204,6 +204,7 @@ def test_two_boxes_hash_once_after_reload(cockpit):
     js("clearTimeout(reconnectTimer);scheduleReconnect=()=>{}")
     setup_paste(cockpit)
     wait("pinDeck.reader.notes.length===2&&promptFiles.entries.length===1")
+    wait("document.querySelector('#promptFiles img')?.naturalWidth===144")
     js("void sendPrompt({fromSendButton:true})")
     wait("!pinDeck.pending")
     assert js("hashes===1&&delivered.length===1&&__img.uploads.length===3"), js("toastEl.textContent")
@@ -333,3 +334,88 @@ def test_paste_migration_rejects_changed_launch(cockpit):
     assert js("!!pinWindow().draft&&!pinDeck.reader.hasReference&&!promptFiles.entries.length")
     js("delete currentAgents[0].session_action_revision;pinDeck.refresh()")
     wait("!pinWindow().draft&&pinDeck.reader.hasReference&&promptFiles.entries.length===1")
+
+
+def test_only_marked_thumbnail_changes(cockpit):
+    js,wait,client=setup_paste(cockpit)
+    js("""window.revoked=[];window.confirms=0;
+        const revoke=URL.revokeObjectURL.bind(URL);
+        URL.revokeObjectURL=url=>{revoked.push(url);revoke(url)};
+        window.confirm=()=>{confirms++;return false};
+        window.thumb=i=>document.querySelectorAll('#promptFiles img')[i];
+        pasteShot();window.original=thumb(0).src""")
+    annotate(js,wait,client)
+    wait("thumb(1).naturalWidth===144")
+    assert js("""(()=>{
+        const c=document.createElement('canvas'),g=c.getContext('2d');
+        c.width=144;c.height=108;g.drawImage(thumb(1),0,0);
+        return g.getImageData(29,40,1,1).data[0]>230&&thumb(0).src===original&&
+          thumb(1).src!==promptFiles.entries[1].preview;
+    })()""")
+    js("""window.marked=thumb(1).src;
+        document.querySelector('#promptFiles .prompt-file-remove').click()""")
+    assert js("confirms===0&&thumb(0).src===marked&&revoked.includes(original)")
+    js("document.querySelector('#promptFiles .prompt-file-remove').click()")
+    assert js("confirms===1&&thumb(0).src===marked")
+    js("pasteShot();void sendPrompt({fromSendButton:true})")
+    wait("!pinDeck.pending&&!promptBusy")
+    assert js("delivered.length===1&&__img.uploads.length===3&&revoked.includes(marked)")
+
+
+def test_last_mark_restores_original_thumbnail(cockpit):
+    js,wait,client=setup_paste(cockpit)
+    annotate(js,wait,client)
+    wait("document.querySelector('#promptFiles img')?.naturalWidth===144")
+    js("""window.previous=document.querySelector('#promptFiles img').src;
+          pinDeck.reader.removeNote(0)""")
+    wait("document.querySelector('#promptFiles img')?.naturalWidth===400")
+    assert js("document.querySelector('#promptFiles img').src===promptFiles.entries[0].preview")
+    assert js("fetch(previous).then(()=>false,()=>true)")
+
+
+def test_large_paste_pen_thumbnail(cockpit):
+    js,wait,client=setup_paste(cockpit)
+    size=js("""(async()=>{
+        const canvas=document.createElement('canvas'),g=canvas.getContext('2d');
+        canvas.width=3200;canvas.height=1800;
+        const data=g.createImageData(3200,1800),pixels=new Uint32Array(data.data.buffer);
+        let seed=17;
+        for(let i=0;i<pixels.length;i++){
+          seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+          pixels[i]=0xff000000|(seed>>>8);
+        }
+        g.putImageData(data,0,0);
+        const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.85));
+        const shot=new File([blob],'large.jpg',{type:'image/jpeg'});
+        window.started=performance.now();promptFiles.add([shot]);
+        document.querySelector('#promptFiles img').click();
+        return shot.size;
+    })()""")
+    assert size>2_000_000
+    wait("panel('.conversation-preview-image')?.naturalWidth===3200")
+    preview=js("performance.now()-started")
+    js("panel('.conversation-preview-add-image-note').click()")
+    wait("!!panel('[data-image-edit]')")
+    take(js,wait)
+    x,y,w,h=js("(()=>{const r=panel('img').getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()")
+    js("started=performance.now()")
+    _drag(client,x+w*.2,y+h*.2,x+w*.5,y+h*.6)
+    js("panel('.conversation-preview-close').click()")
+    wait("document.querySelector('#promptFiles img')?.naturalWidth===144")
+    pen=js("performance.now()-started")
+    print(f'RETINA {size} bytes, preview {preview:.1f} ms, pen {pen:.1f} ms')
+    assert js("pinDeck.reader.notes.length===1&&panel('img')===null")
+
+
+def test_thumbnail_composition_failure(cockpit):
+    js,wait,client=setup_paste(cockpit)
+    js("""const toBlob=HTMLCanvasElement.prototype.toBlob;
+      window.miniatures=0;
+      HTMLCanvasElement.prototype.toBlob=function(done,...args){
+        if(this.width===144){miniatures++;done(null);return;}
+        return toBlob.call(this,done,...args);
+      };void 0""")
+    annotate(js,wait,client)
+    wait("miniatures===1")
+    assert js("""document.querySelector('#promptFiles img').src===promptFiles.entries[0].preview&&
+      pinDeck.reader.hasReference""")
