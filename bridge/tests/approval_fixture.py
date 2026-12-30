@@ -89,7 +89,7 @@ class FakePane:
         if '⚠ ❯' in text and any(hint in text for hint in (
                 '↑/↓ to select, Enter to confirm', '↑/↓ で選択、Enter で確定')):
             return 'hermes'
-        if 'Run this command?' in text:
+        if 'Run this command?' in text or 'Antigravity CLI' in text:
             return 'agy'
         return 'claude' if ('Read outside the working directories' in text or 'Let Claude' in text or 'Bash command' in text or 'Hook PreToolUse:Bash' in text) else 'codex'
     def capture(self):

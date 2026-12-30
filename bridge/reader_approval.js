@@ -57,6 +57,8 @@
         summary:data.body,lead:data.context||'',after:data.mode==='other'?'Write your answer in the message field.':''};
       if(data.kind==='read')return {kind:'Claude · Read',title:lines[0],target:lines[1],after:lines[2],
         lead:data.context||'',summary:'Read · '+(lines[1]||'').slice(5,-1).split(/[\\/]/).pop()};
+      if(data.menu==='usage-limit')return {kind:'Antigravity · Menu',title:data.body,summary:data.body,
+        lead:'Close this menu, then send your message. If the limit has not reset yet, the menu opens again.'};
       if(data.kind==='cancel')return {kind:'Menu · terminal',title:'This menu needs Terminal',lead:data.body||'',
         summary:'Menu · cancel only',after:'Only cancel is available here.'};
       if(data.kind==='permission'&&data.harness==='dsh')return {kind:'dsh · Permission',title:data.title,
@@ -158,7 +160,7 @@
         return false;
       };
       const copy=requestCopy(data);
-      const waiting=data.startup?'Awaiting confirmation':data.kind==='question'?'Waiting for your answer':'Approval needed';
+      const waiting=data.startup?'Awaiting confirmation':data.kind==='question'?'Waiting for your answer':data.menu==='usage-limit'?data.title:'Approval needed';
       const summaryTitle=data.kind==='question'&&pending?'Checking the question. Please wait.':row.notice||waiting;
       setText(mainTitle,row.state==='ready'?summaryTitle:row.state==='sending'?'Sending response…':data.message||'Approval needs terminal review');
       setText(summary,copy.summary);

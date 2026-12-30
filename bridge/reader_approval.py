@@ -16,7 +16,7 @@ from question_screen import (AGY_APPROVAL_CONTROLS, AGY_APPROVAL_PROMPT, AGY_MEN
                              claude_written_answer, command_matches,
                              dsh_approval_candidate, dsh_current_screen, hermes_approval_locale,
                              join_wrapped_hint, panel_candidate,
-                             parse_ask_user_question, parse_cancel_only,
+                             parse_agy_limit, parse_ask_user_question, parse_cancel_only,
                              parse_numbered_choice, parse_question, question_candidate,
                              same_question, startup_candidate, valid_choice)
 
@@ -634,6 +634,8 @@ def parse_screen(text, command, harness=None):
         return approval
     if approval := parse_agy_command_approval(text, harness, command):
         return approval
+    if limit := parse_agy_limit(text, harness, command):
+        return limit
     # Antigravity's history records completed steps, not the pending
     # execution request. Never interpret this screen as a numbered question.
     if harness == 'agy' and isinstance(text, str) and agy_approval_candidate(text):
@@ -1332,7 +1334,8 @@ class ApprovalCoordinator:
         if row is not None and row['used']:
             row['result'] = result
             parsed = row.get('parsed')
-            if result['state'] == 'sent' and parsed['kind'] == 'mcp' and parsed.get('harness') == 'agy':
+            if (result['state'] == 'sent' and parsed.get('harness') == 'agy'
+                    and (parsed['kind'] == 'mcp' or parsed.get('menu') == 'usage-limit')):
                 row['repeat_after'] = time.monotonic() + AGY_MCP_REPEAT_SECONDS
             content = self._content(parsed)
             self.answered[pane] = (content, row)
