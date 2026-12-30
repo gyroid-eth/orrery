@@ -111,7 +111,7 @@ def test_fullscreen_pdf_attachments_while_dictating(pdf_edit):
     _start_and_speak_in_comment(js, wait)
     for n in range(3):
         _attach_file_in_comment_box(js, wait, f'long-attachment-name-for-wrapping-{n}.png')
-    wait("document.querySelectorAll('.conversation-comment-attachments .prompt-attachment').length===3")
+    wait("document.querySelectorAll('.conversation-pdf-region-editor:not([hidden]) .prompt-attachment').length===3")
     assert js("!!document.querySelector('.conversation-pdf-region-editor[data-comment-voice]')")
     assert_inside(js, scroll, 0)
 
