@@ -324,8 +324,10 @@
       for(let i=buffer.baseY;i<Math.min(buffer.length,buffer.baseY+p.term.rows);i++)lines.push(buffer.getLine(i)?.translateToString(true)||'');
       const text=lines.join('\n');
       // onWriteParsed also fires for cursor-only output. Rechecking an
-      // unchanged question on each write can keep its choices disabled.
-      if(row.seen===text&&(!force||(row.state==='ready'&&row.data.kind==='question')))return;
+      // unchanged menu on each write can keep its choices disabled.
+      const readyMenu=row.state==='ready'&&(row.data.kind==='question'||
+        (row.data.kind==='permission'&&row.data.harness==='dsh'));
+      if(row.seen===text&&(!force||readyMenu))return;
       row.seen=text;
       row.candidate=/Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads| needs your input|to submit answer|tab to add notes \| enter to|tab or esc to clear notes \| enter to|📋 Question |Navigate · enter Select · esc Skip|space Toggle · enter Submit · esc Skip|enter Submit · esc Back/.test(text)||
         /Yes, I accept|Yes, I trust this folder|Yes, use my browser/.test(text)||
@@ -343,8 +345,8 @@
       }
       // A redraw during every inspect can otherwise renew the disabled state
       // indefinitely. An answer supersedes this follow-up by request ID and
-      // the bridge checks the token against the live question before input.
-      const background=followUp&&row.state==='ready'&&row.data.kind==='question'&&row.data.harness==='dsh';
+      // the bridge checks the token against the live menu before input.
+      const background=followUp&&readyMenu&&row.data.harness==='dsh';
       transmit(row,{type:'approval-inspect'},undefined,background);
     }
     function receive(message){

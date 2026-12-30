@@ -625,6 +625,49 @@ def test_dsh_question_stays_actionable_during_redraws(approval_browser, redraw):
     assert json.loads(pane.result.read_text()) == dict(selected=1, key='\r')
 
 
+@pytest.mark.parametrize('changed', [False, True])
+def test_dsh_permission_redraws_and_pending_answer(approval_browser, monkeypatch, changed):
+    js, wait, _, pane, state = approval_browser
+    bridge = next(iter(state['manager'].states.values())).bridge
+    # The fixture runs under node. Simulate the verified dsh command in tmux metadata.
+    monkeypatch.setattr(bridge, '_APPROVAL_FIELDS', bridge._APPROVAL_FIELDS.replace('#{pane_current_command}', 'dsh'))
+    screen = 'Running… (50s)\n' + DSH_APPROVAL
+    _, _, _, _, button = open_dsh_question(approval_browser, screen)
+    js("""window.normalHandle=handle;
+        handle=m=>{if(m.type==='approval')window.heldCheck=m;else normalHandle(m)}""")
+    for _ in range(3):
+        js("readerApproval.observe(panes.get(activeId),true)")
+        assert js(button + '.disabled===false')
+
+    def tick(seconds, dialog=screen):
+        pane.change(dialog.replace('50s', f'{seconds}s'))
+        wait(f"""(()=>{{
+          const b=panes.get(activeId).term.buffer.active;
+          return Array.from({{length:b.length}},(_,i)=>b.getLine(i)?.translateToString(true))
+            .some(line=>line?.includes('({seconds}s)'));
+        }})()""")
+
+    tick(51)
+    for second in (52, 53):
+        wait("window.heldCheck?.state==='ready'")
+        tick(second)
+        js("normalHandle(heldCheck);heldCheck=null")
+        wait("window.heldCheck?.state==='ready'")
+        assert js("document.querySelectorAll('.reader-approval-choice:enabled').length") == 2
+    if changed:
+        tick(54, screen.replace('printf fixture', 'printf replacement'))
+    js("window.late=heldCheck;heldCheck=null;" + button + ".click();normalHandle(late)")
+    wait("window.heldCheck?.state===" + ("'changed'" if changed else "'sent'"))
+    assert js("document.querySelector('.reader-approval-main-title').textContent") == 'Sending response…'
+    assert js("document.querySelectorAll('.reader-approval-choice:enabled').length") == 0
+    js("handle=normalHandle;handle(heldCheck)")
+    if changed:
+        assert not pane.keys.exists()
+    else:
+        wait("approvalTrace.some(m=>m.state==='sent')", settled=pane.result.exists)
+        assert json.loads(pane.result.read_text()) == dict(selected=1, key='\r')
+
+
 def open_dsh_question(approval_browser, screen=DSH_QUESTION):
     js, wait, _, pane, state = approval_browser
     pane.change('Response received')
