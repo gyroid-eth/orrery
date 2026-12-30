@@ -28,6 +28,7 @@ const ACTIONS=[
   {id:'view',icon:'focus-neighbors',kind:'panel',name:'Mini graph view',description:'Choose Lineage, Focus or Planetarium.'},
   {id:'order',icon:'users',kind:'check',name:'Order',description:'Mail order: timeline or by recipient.'},
   {id:'filter',icon:'filter',kind:'panel',name:'Filter',description:'Filter Mail by agent or pair.'},
+  {id:'worktrees',icon:'folder',name:'Worktrees',description:'View Git worktrees and their agents.'},
   {id:'view-lineage',icon:'lineage',kind:'radio',name:'Lineage',mode:'orrery'},
   {id:'view-focus',icon:'focus-neighbors',kind:'radio',name:'Focus',mode:'network'},
   {id:'view-planetarium',icon:'ringed-planet',kind:'radio',name:'Planetarium',mode:'telemetry'},
@@ -35,7 +36,7 @@ const ACTIONS=[
 const HOME={
   planetarium:[10,116],expand:[-28,113],graph:[-63,97],
   appearance:[-91,71],'zoom-in':[-110,38],'zoom-out':[-116,0],
-  view:[0,55],order:[-39,39],filter:[-55,0],
+  view:[7,74],order:[-32,67],filter:[-63,39],worktrees:[-74,0],
 };
 const ZOOM_HOME={'zoom-in':[-46,0],'zoom-out':[-90,0]};
 const VIEW_HOME={'view-lineage':[-46,0],'view-focus':[-90,0],'view-planetarium':[-134,0]};
@@ -319,6 +320,8 @@ function runAction(id){
       r.openFullGraph?.();
       document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'planetarium'}}));
     },380);
+  }else if(id==='worktrees'){
+    openNetwork('worktrees');
   }else if(id==='expand'){
     r.toggleMiniExpand?.();
   }else if(id==='filter'){
@@ -351,7 +354,7 @@ function choose(b,keyboard){
     live.textContent='Zoom '+Math.round(zoom()*100)+'%';
     return;
   }
-  const movesFocus=b.id==='filter'||b.id==='appearance';
+  const movesFocus=b.id==='filter'||b.id==='appearance'||b.id==='worktrees';
   setOpen(false);
   runAction(b.id);
   showToast(b.id);
