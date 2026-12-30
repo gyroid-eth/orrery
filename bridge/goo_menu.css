@@ -1,6 +1,7 @@
 /* The right-pane graph and Mail menu. The buttons are the painted circles. */
 
 .mail-head{position:relative;z-index:30;overflow:visible}
+.mail-head:has(.goo-wrap.is-open) .mail-attention-badge{visibility:hidden;pointer-events:none}
 .goo-wrap{
   --goo-object:var(--elev);
   --goo-hair:rgb(255 255 255 / .06);
