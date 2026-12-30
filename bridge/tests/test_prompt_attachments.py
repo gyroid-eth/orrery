@@ -1,6 +1,7 @@
 import base64
 import errno
 import io
+import os
 import random
 from pathlib import Path
 from types import SimpleNamespace
@@ -97,6 +98,62 @@ async def test_attachment_is_written_to_the_selected_workspace(monkeypatch, tmp_
         else:
             assert saved.suffix == ('.' + format if format else '')
             assert saved.read_bytes() == data
+
+
+@pytest.mark.parametrize('change', ['metadata', 'equal', 'overwrite', 'replace', 'delete'])
+def test_sticker_source_version(tmp_path, change, caplog):
+    source = tmp_path / 'chosen.txt'
+    source.write_bytes(b'first')
+    if change == 'metadata':
+        os.utime(source, (1, 1))
+    selected = source.stat()
+    version = backend.attachment_source_version(selected)
+    if change in ('metadata', 'equal'):
+        if change == 'equal':
+            # Model a screenshot selected at exactly its last write timestamp.
+            seconds, nanos = divmod(selected.st_mtime_ns, 1_000_000_000)
+            version = f'{selected.st_dev}:{selected.st_ino}:{selected.st_size}:{seconds}:{nanos}'
+        source.chmod(0o600)
+        assert source.stat().st_mtime_ns == selected.st_mtime_ns
+        assert backend.attachment_source_version(source.stat()) != version
+        assert backend.read_attachment_source(source, version) == b'first'
+        return
+    if change == 'overwrite':
+        source.write_bytes(b'other')
+        stamp = selected.st_ctime_ns + 1_000_000_000
+        os.utime(source, ns=(stamp, stamp))
+    elif change == 'replace':
+        source.rename(tmp_path / 'original')
+        source.write_bytes(b'other')
+    else:
+        source.unlink()
+    with pytest.raises(ValueError, match='attachment_source_unreadable'):
+        backend.read_attachment_source(source, version)
+    if change != 'delete':
+        assert ('mtime' if change == 'overwrite' else 'ino') in caplog.text
+
+
+def test_sticker_exact_version_allows_future_mtime(tmp_path):
+    source = tmp_path / 'future.txt'
+    source.write_bytes(b'first')
+    future = source.stat().st_ctime_ns + 86_400_000_000_000
+    os.utime(source, ns=(future, future))
+    selected = source.stat()
+    assert selected.st_mtime_ns > selected.st_ctime_ns
+    assert backend.read_attachment_source(source, backend.attachment_source_version(selected)) == b'first'
+
+
+def test_sticker_rejects_future_selection_after_same_size_write(tmp_path, caplog):
+    source = tmp_path / 'chosen.txt'
+    source.write_bytes(b'first')
+    selected = source.stat()
+    source.write_bytes(b'other')
+    now = source.stat()
+    seconds = max(now.st_ctime_ns, now.st_mtime_ns) // 1_000_000_000 + 1
+    version = f'{selected.st_dev}:{selected.st_ino}:{selected.st_size}:{seconds}:0'
+    with pytest.raises(ValueError, match='attachment_source_unreadable'):
+        backend.read_attachment_source(source, version)
+    assert 'mismatch: ctime' in caplog.text
 
 
 @pytest.mark.parametrize('replacement', ['file', 'parent', 'content'])

@@ -18938,6 +18938,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
             });
           }catch(error){
             logUnroutedPrompt(record.name,'attachment-failed');
+            if(options.sticker&&error.code==='attachment_source_unreadable')reason=error.code;
             problem=error.message||'Attachment unavailable';
             continue;
           }
@@ -19230,6 +19231,8 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
   if(result?.status==='unknown'&&result.reason==='screen-changed-before-key')
     return {status:'screen-changed-before-key'};
   if(approval)return {status:'approval'};
+  if(result?.status==='refused'&&result.reason==='attachment_source_unreadable')
+    return {status:'refused',reason:result.problem};
   return {status:result?.status||'unknown'};
 }
 function validStickerFiles(files){

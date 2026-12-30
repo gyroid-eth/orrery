@@ -350,6 +350,8 @@
         image_pixels_too_large:'The image exceeds 24 megapixels. Resize it and try again.',
         image_decoder_unavailable:'Image decoding is unavailable on the cockpit host.',
       };
+      if(!response.ok&&target.sourceVersion&&payload.error==='attachment_source_unreadable')
+        throw Object.assign(new Error(entry.name+' changed or is unavailable. Attach it again.'),{code:payload.error});
       if(!response.ok&&Object.hasOwn(reasons,payload.error))
         throw new Error(entry.name+': '+reasons[payload.error]);
       if(response.ok&&entry.path&&payload.original===true&&payload.path===entry.path){
