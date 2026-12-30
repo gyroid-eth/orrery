@@ -11,15 +11,20 @@ import orrery_backend as backend
 def test_worktrees_only_from_direct_local_page(monkeypatch):
     path = '/api/worktrees'
     detail = path + '/detail'
+    history = path + '/history'
+    status = 200
     key = 'ab12' * 8
     opt_in = 'X-Orrery-Worktrees'
     calls = []
 
     async def dashboard(request):
         calls.append((request.path_qs, request.headers.getall(opt_in, []), request.headers.get('Cookie')))
-        return web.Response(text='fixture', headers={'Cache-Control': 'public'})
+        if status == 307:
+            raise web.HTTPTemporaryRedirect(location='/unexpected')
+        return web.Response(text='fixture', status=status, headers={'Cache-Control': 'public'})
 
     async def run():
+        nonlocal status
         app = web.Application()
         app.router.add_get('/{tail:.*}', dashboard)
         async with TestServer(app) as source, ClientSession() as session:
@@ -31,7 +36,11 @@ def test_worktrees_only_from_direct_local_page(monkeypatch):
             async with TestClient(TestServer(bridge)) as client:
                 origin = str(client.make_url('/').origin())
                 headers = {opt_in: '1', 'Origin': origin, 'Referer': origin + '/network/', 'Cookie': 'fixture=1'}
-                for url in (path, detail + '?id=' + key):
+                repo = 'repo=' + key
+                cursor = 'cdef' * 8
+                pages = [history + '?' + repo + suffix for suffix in
+                         ('', '&before=' + cursor, '&page=' + cursor, '&entry=' + cursor)]
+                for url in (path, detail + '?id=' + key, *pages):
                     async with client.get(url, headers=headers) as response:
                         assert response.status == 200 and await response.text() == 'fixture'
                         assert response.headers['Cache-Control'] == 'no-store'
@@ -44,6 +53,26 @@ def test_worktrees_only_from_direct_local_page(monkeypatch):
                     assert (await client.get('/network' + url, headers=headers)).status == 403
                     assert (await client.post(url, json={}, headers=headers)).status == 405
                     assert (await client.head(url, headers=headers)).status == 405
+                for query in ('', 'repo=', 'repo=' + key.upper(), 'repo=' + key[:-1], repo + '0',
+                              'repo=' + 'g' * 32, 'repo=%61' + key[1:], '%72epo=' + key,
+                              repo + '&' + repo, repo + '&limit=1', repo + '&page=', repo + '&',
+                              'before=' + cursor + '&' + repo, repo + '&entry=' + cursor.upper(),
+                              repo + '&before=' + cursor[1:], repo + '&page=' + cursor + '0',
+                              repo + '&page=' + cursor + '&entry=' + cursor,
+                              repo + '&before=' + cursor + '&before=' + cursor):
+                    url = URL(history + '?' + query, encoded=True)
+                    assert (await client.get(url, headers=headers)).status == 400
+                for alias in ('/api/worktrees/%68istory', history + '/', '/api/worktrees//history'):
+                    url = URL(alias + '?' + repo, encoded=True)
+                    assert (await client.get(url, headers=headers)).status == 403
+                assert not calls
+                for status in (400, 403, 404, 409, 503, 307):
+                    async with client.get(pages[0], headers=headers, allow_redirects=False) as res:
+                        assert res.status == (502 if status == 307 else status)
+                        assert 'Location' not in res.headers
+                        assert res.headers['Cache-Control'] == 'no-store'
+                        assert calls.pop() == (pages[0], ['1'], None)
+                status = 200
                 for query in ('', '?path=x', '?id=../x', '?id=' + key.upper(), '?id=' + key[:-1],
                               '?id=' + key + '0', '?id=' + key + '&id=' + key, '?id=' + key + '&path=x'):
                     assert (await client.get(detail + query, headers=headers)).status == 400
