@@ -5073,10 +5073,15 @@ async def log_unrouted_prompt(request: web.Request) -> web.Response:
     return web.Response(status=204)
 
 
+WORKTREE_READS = frozenset(("/api/worktrees/inventory", "/api/worktrees/revision",
+                            "/api/worktrees/peers/revision"))
+
+
 async def proxy_local_git(request: web.Request, upstream: URL) -> web.Response:
     """Only opt in to a local Git check for a direct, same-origin request."""
     target = upstream.path
     title = target == "/api/worktrees/title"
+    peers = target == "/api/worktrees/peers"
     card = target == "/api/unpushed-work"
     header = "X-Orrery-Unpushed-Work" if card else "X-Orrery-Worktrees"
     host = _is_direct_loopback(request)
@@ -5110,17 +5115,26 @@ async def proxy_local_git(request: web.Request, upstream: URL) -> web.Response:
             return web.json_response({"error": "redirect_denied"}, status=502, headers=no_store)
         response.headers.update(no_store)
         return response
+    if target in WORKTREE_READS and request.raw_path != target:
+        return web.json_response({"ok": False, "error": "invalid_request"}, status=400)
     if card:
         name = request.query.get("name", "")
         if len(request.query) != 1 or not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
             return web.json_response({"ok": False, "error": "invalid_request"}, status=400)
         upstream = upstream.with_query(name=name)
     else:
-        pattern = r"id=[0-9a-f]{32}" if target == "/api/worktrees/detail" else ""
+        if target == "/api/worktrees/history" or (peers and request.rel_url.raw_query_string):
+            pattern = r"repo=[0-9a-f]{32}(?:&(?:before|page|entry)=[0-9a-f]{32})?"
+        else:
+            pattern = r"id=[0-9a-f]{32}" if target == "/api/worktrees/detail" else ""
         if not re.fullmatch(pattern, request.rel_url.raw_query_string):
             return web.json_response({"ok": False, "error": "invalid_request"}, status=400)
-    return await _forward_dashboard_request(
+    response = await _forward_dashboard_request(
         request, upstream, None, {header: "1"}, target=target, allow_redirects=False)
+    if (peers or target == "/api/worktrees/history" or target in WORKTREE_READS) and 300 <= response.status < 400:
+        return web.json_response({"error": "redirect_denied"}, status=502,
+                                 headers={"Cache-Control": "no-store"})
+    return response
 
 
 async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
@@ -5139,9 +5153,12 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
     if request.query_string:
         url += "?" + request.query_string
     upstream = URL(url)
-    if upstream.path in {"/api/unpushed-work", "/api/worktrees", "/api/worktrees/detail", "/api/worktrees/title"}:
+    if upstream.path in WORKTREE_READS or upstream.path in {
+            "/api/unpushed-work", "/api/worktrees", "/api/worktrees/detail",
+            "/api/worktrees/history", "/api/worktrees/peers", "/api/worktrees/title"}:
         return await proxy_local_git(request, upstream)
-    if re.fullmatch(r"/+api/+worktrees/+title/*", upstream.path):
+    # Export belongs exclusively to the authenticated peer relay.
+    if re.fullmatch(r"/+api/+worktrees/+(?:title|history|inventory|revision|(?:peers|export)(?:/+revision)?)/*", upstream.path):
         return web.json_response({"error": "request_denied"}, status=403)
     if upstream.path == "/api/browser-prefs":
         return await proxy_browser_prefs(request)
