@@ -17862,29 +17862,39 @@ OrreryDemo.rowGroup=function(rowEl){
     Math.max(0,line(first+i).translateToString(false).length-row.textContent.length));
   return {rows:group,pads,before,after:after.replace(/\s+$/,'')};
 };
-function openNetwork(){
-  /* Only the first open (or the first after a failed load) loads the
-     document; reopening resumes it with its time window and layout. */
-  const loaded=networkFrame.hasAttribute('src');
+const networkClose=document.getElementById('networkClose');
+function openNetwork(mode){
+  const worktrees=mode==='worktrees',view=worktrees?'worktrees':'net';
+  const title=worktrees?'Graph':'Planetarium';
+  document.getElementById('networkTitle').textContent=title;
+  networkOverlay.querySelector('.network-note').hidden=worktrees;
+  networkClose.title='Close '+title;
+  networkClose.setAttribute('aria-label',networkClose.title);
+  networkFrame.title=worktrees?'Graph · Worktrees':'Planetarium: the ORRERY Telemetry network';
+  networkOffline.textContent='ORRERY Telemetry did not answer. Close '+title+' and open it again to retry.';
+  const src='/network/?embed=1&view='+view;
+  const loaded=networkFrame.getAttribute('src')===src;
   if(!loaded){
     networkOffline.hidden=true;networkFrame.hidden=false;
-    networkFrame.src='/network/?embed=1&view=net';
+    networkFrame.src=src;
   }
   networkOverlay.classList.add('on');networkOverlay.setAttribute('aria-hidden','false');
+  networkClose.focus({preventScroll:true});
   document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'telemetry'}}));
   if(loaded&&networkFrame.contentWindow){
-    networkFrame.contentWindow.postMessage({type:'net-resume'},location.origin);
+    networkFrame.contentWindow.postMessage({type:'net-resume',view},location.origin);
     postThemeAxesToTelemetry();
   }
 }
-function closeNetwork(){
+function closeNetwork(restoreFocus=true){
   const wasOpen=networkOverlay.classList.contains('on');
   if(networkFrame.contentWindow)
     networkFrame.contentWindow.postMessage({type:'net-pause'},location.origin);
   networkOverlay.classList.remove('on');networkOverlay.setAttribute('aria-hidden','true');
+  if(wasOpen&&restoreFocus)document.getElementById('gooAnchor').focus({preventScroll:true});
   if(wasOpen)document.dispatchEvent(new CustomEvent('oc:planetarium-closed'));
 }
-document.getElementById('networkClose').addEventListener('click',closeNetwork);
+networkClose.addEventListener('click',()=>closeNetwork());
 networkOverlay.addEventListener('mousedown',e=>{if(e.target===networkOverlay)closeNetwork();});
 /* The relay answers an unreachable dashboard with a JSON error, and a missing
    one with an error status: either is not the network. */
@@ -17922,8 +17932,10 @@ window.addEventListener('message',e=>{
     postThemeAxesToTelemetry();
     return;
   }
-  if(e.source===networkFrame.contentWindow&&d&&d.type==='orrery-jump'&&typeof d.name==='string'&&d.name){
-    closeNetwork();
+  const activeFrame=e.source===networkFrame.contentWindow&&networkOverlay.classList.contains('on');
+  if(activeFrame&&d?.type==='orrery-network-close'){closeNetwork();return;}
+  if(activeFrame&&d?.type==='orrery-jump'&&typeof d.name==='string'&&d.name){
+    closeNetwork(false);
     document.dispatchEvent(new CustomEvent('oc:telemetry-return',{detail:{name:d.name}}));
     jumpToAgent(d.name);
   }
@@ -17985,9 +17997,13 @@ window.addEventListener('keydown',event=>{
   if(!event.defaultPrevented&&isFindShortcut(event)&&activeSession()&&!document.querySelector('.overlay.on,[aria-modal="true"]:not(.overlay,[hidden])')&&conversationView.find()){
     event.preventDefault();return;
   }
-  if(event.key==='Escape'){
+  const networkEscape=networkOverlay.classList.contains('on')&&event.keyCode===27;
+  if(event.key==='Escape'||networkEscape){
     if(document.querySelector('.crew-list:popover-open'))return;
-    if(networkOverlay.classList.contains('on')){event.preventDefault();closeNetwork();return;}
+    if(networkOverlay.classList.contains('on')){
+      if(event.keyCode===229)return;
+      event.preventDefault();closeNetwork();return;
+    }
     if(rosterLayer!=='normal'&&!event.defaultPrevented){
       event.preventDefault();
       if(rosterSelectMode)setRosterSelectMode(false);

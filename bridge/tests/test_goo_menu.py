@@ -49,7 +49,7 @@ def test_one_origin_and_no_old_controls(tour_browser):
     assert result['header'] == ['settingsBtn']
     assert result['old'] == []
     assert result['tools'] == 0
-    assert result['bubbles'] == 9
+    assert result['bubbles'] == 10
     assert 33.5 <= result['anchor'] <= 34.5
     assert result['menuInert'] is True
     assert result['countHidden'] is True
@@ -59,6 +59,10 @@ def test_one_origin_and_no_old_controls(tour_browser):
 def test_click_opens_a_fan_inside_the_mail_pane(tour_browser):
     _, evaluate = tour_browser
     open_goo(evaluate)
+    assert evaluate("""(()=>{
+      const button=document.querySelector('#gooUI [data-goo="worktrees"]');
+      return [button.title,button.dataset.icon,button.querySelectorAll('svg circle').length];
+    })()""") == ['Worktrees', 'git-branch', 3]
     state = evaluate("""(()=>{
       const pane=document.getElementById('mailRail').getBoundingClientRect();
       const head=document.querySelector('.mail-head').getBoundingClientRect();
@@ -73,8 +77,8 @@ def test_click_opens_a_fan_inside_the_mail_pane(tour_browser):
     })()""")
     assert state['expanded'] == 'true'
     assert state['inert'] is False and state['hidden'] == 'false'
-    assert len(state['items']) == 9
-    assert len({item['name'] for item in state['items']}) == 9
+    assert len(state['items']) == 10
+    assert len({item['name'] for item in state['items']}) == 10
     for item in state['items']:
         assert state['pane']['left'] - 1 <= item['left'] <= state['pane']['right'] + 1
         assert item['right'] <= state['pane']['right'] + 1
@@ -269,6 +273,53 @@ def test_mail_order_and_zoom_are_folded_into_the_menu(tour_browser):
     assert evaluate("document.getElementById('gooCount').hidden") is True
 
 
+@pytest.mark.parametrize('wait_for_tip', [False, True])
+def test_anchor_tip_does_not_cover_open_menu(tour_browser, wait_for_tip):
+    client, evaluate = tour_browser
+    evaluate("document.querySelectorAll('.flight-guide,.flight-ring,.flight-here').forEach(e=>{e.hidden=true})")
+    label = evaluate("gooAnchor.getAttribute('aria-label')")
+    assert label.startswith('Graph and mail tools')
+    # Exercise the delegated tooltip listener without starting the wrap's
+    # independent 350 ms pointerenter timer.
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=50, y=50)
+    over = "gooAnchor.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));"
+    out = "gooAnchor.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse'}));"
+    click = "gooAnchor.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}))"
+
+    visible = """(()=>{const tip=OrreryTooltip.element();
+      return !!tip && getComputedStyle(tip).visibility==='visible' && +getComputedStyle(tip).opacity>0})()"""
+    if wait_for_tip:
+        evaluate(over)
+        assert wait(evaluate, visible + " && gooAnchor.hasAttribute('aria-describedby')")
+        evaluate(click)
+    else:
+        evaluate(over + click)
+    assert evaluate("OrreryGoo.isOpen()")
+    immediate = evaluate(visible)
+    time.sleep(.45)
+    state = evaluate("""(()=>{
+      const tip=OrreryTooltip.element().getBoundingClientRect(),missed=[],covered=[];
+      const buttons=[...document.querySelectorAll('#gooUI .goo-bubble.is-present')];
+      for(const b of buttons){
+        const r=b.getBoundingClientRect();
+        if(!b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))missed.push(b.dataset.goo);
+        if(r.right>tip.left && r.left<tip.right && r.top<tip.bottom && r.bottom>tip.top)covered.push(b.dataset.goo);
+      }
+      return {count:buttons.length,missed,covered};
+    })()""")
+    assert state['count'] == 10 and not state['missed'], state
+    assert not evaluate(visible) and not immediate, state
+    assert evaluate("!gooAnchor.title && gooAnchor.getAttribute('aria-label')") == label
+    evaluate(out + over)
+    time.sleep(.25)
+    assert not evaluate(visible)
+    evaluate(click)
+    assert evaluate("!OrreryGoo.isOpen()")
+    evaluate(out + over)
+    assert wait(evaluate, visible + " && gooAnchor.hasAttribute('aria-describedby')", .5)
+    assert evaluate("gooAnchor.getAttribute('aria-label')") == label
+
+
 def test_hover_waits_350ms_and_leaving_closes(tour_browser):
     _, evaluate = tour_browser
     evaluate("""document.getElementById('gooWrap').dispatchEvent(
@@ -417,7 +468,36 @@ def test_hidden_graph_disables_the_graph_keys_but_not_planetarium_or_filter(tour
     assert evaluate("document.getElementById('gooCount').hidden") is True
 
 
-def test_nine_bubbles_stay_inside_a_260px_short_pane(tour_browser):
+@pytest.mark.parametrize('narrow', [False, True])
+def test_bubble_clearance(tour_browser, narrow):
+    _, evaluate = tour_browser
+    if narrow:
+        evaluate("document.querySelector('.grid').style.setProperty('--mail-track','260px');"
+                 "window.dispatchEvent(new Event('resize'));true")
+        assert wait(evaluate, "Math.abs(mailRail.getBoundingClientRect().width-260)<2")
+    open_goo(evaluate)
+    for count in (0, 12):
+        state = evaluate("""(()=>{
+          const badge=document.querySelector('.mail-attention-badge');
+          badge.hidden=false;
+          badge.querySelector('.mail-attention-count').textContent='%d';
+          const rect=e=>e.getBoundingClientRect();
+          const items=[...document.querySelectorAll('.goo-bubble.is-present')].map(rect);
+          const controls=[...document.querySelectorAll('.mail-head button:not(.goo-bubble),.mail-head .tag')].map(rect).filter(r=>r.width);
+          const pane=rect(document.getElementById('mailRail'));
+          const gap=(a,b)=>Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom);
+          return {count:items.length, badgeWidth:rect(badge).width,
+            badge:Math.min(...items.map(r=>gap(r,rect(badge)))),
+            controls:Math.min(...items.flatMap(r=>controls.map(c=>gap(r,c)))),
+            pairs:Math.min(...items.flatMap((r,i)=>items.slice(i+1).map(s=>gap(r,s)))),
+            inside:items.every(r=>r.left>=pane.left&&r.right<=pane.right&&r.top>=pane.top&&r.bottom<=pane.bottom)};
+        })()""" % count)
+        assert state['badgeWidth'] > 0
+        assert state['count'] == 10 and state['inside']
+        assert min(state['badge'], state['controls'], state['pairs']) >= 2, state
+
+
+def test_ten_bubbles_stay_inside_a_260px_short_pane(tour_browser):
     client, evaluate = tour_browser
     client.call('Emulation.setDeviceMetricsOverride', width=1200, height=520,
                 deviceScaleFactor=1, mobile=False)
@@ -430,11 +510,9 @@ def test_nine_bubbles_stay_inside_a_260px_short_pane(tour_browser):
       const pane=document.getElementById('mailRail').getBoundingClientRect();
       const bubbles=[...document.querySelectorAll('.goo-bubble:not([hidden])')];
       const items=bubbles.map(b=>b.getBoundingClientRect());
-      const labels=bubbles.map(b=>b.getAttribute('aria-label')||'');
       const pairs=[];
       items.forEach((a,i)=>items.slice(i+1).forEach((b,j)=>{
         const k=i+1+j;
-        if(labels[i].startsWith('Zoom')&&labels[k].startsWith('Zoom'))return;
         const dx=(a.left+a.right-b.left-b.right)/2;
         const dy=(a.top+a.bottom-b.top-b.bottom)/2;
         if(Math.hypot(dx,dy)<(a.width+b.width)/2-1)pairs.push([i,k]);
@@ -445,7 +523,7 @@ def test_nine_bubbles_stay_inside_a_260px_short_pane(tour_browser):
         inside:items.every(r=>r.left>=pane.left-1&&r.right<=pane.right+1&&
           r.top>=pane.top-1&&r.bottom<=pane.bottom+1)};
     })()""")
-    assert state['count'] == 9
+    assert state['count'] == 10
     assert state['overlap'] is False, state
     assert state['inside'] is True, state
 
@@ -483,11 +561,10 @@ def test_fan_stays_within_130px_of_the_origin(tour_browser):
         return [b.dataset.goo,Math.hypot((r.left+r.right)/2-ox,(r.top+r.bottom)/2-oy)];
       }));})()""")
     assert distances and max(distances.values()) <= 130, distances
-    for distance in distances.values():
-        assert min(abs(distance - 55), abs(distance - 116)) <= 1, distances
+    assert min(distances.values()) >= 40, distances
 
 
-def test_arrow_keys_walk_the_two_arcs_in_order(tour_browser):
+def test_arrow_keys_walk_the_bubbles_in_order(tour_browser):
     _, evaluate = tour_browser
     evaluate("document.getElementById('gooAnchor').focus()")
     evaluate("document.getElementById('gooAnchor').dispatchEvent("
@@ -495,7 +572,7 @@ def test_arrow_keys_walk_the_two_arcs_in_order(tour_browser):
     assert wait(evaluate, "document.activeElement.getAttribute('aria-label')==='Full screen · Planetarium'")
     expected = ['Expand graph', 'Hide mini graph', 'Graph settings', 'Zoom in',
                 'Zoom out', 'Mini graph:', 'Group by recipient',
-                'Filter mail', 'Full screen · Planetarium']
+                'Filter mail', 'Worktrees', 'Full screen · Planetarium']
     for label in expected:
         evaluate("document.activeElement.dispatchEvent("
                  "new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))")
@@ -551,7 +628,7 @@ def test_zoom_keys_keep_the_menu_open_for_repeat_presses(tour_browser):
     assert wait(evaluate, "!OrreryGoo.isOpen()")
     evaluate("document.getElementById('gooAnchor').click()")
     assert wait(evaluate, "OrreryGoo.isOpen()")
-    assert evaluate("document.querySelectorAll('.goo-bubble:not([hidden])').length") == 9
+    assert evaluate("document.querySelectorAll('.goo-bubble:not([hidden])').length") == 10
 
 
 def test_gear_panel_sits_below_the_visible_graph(tour_browser):
