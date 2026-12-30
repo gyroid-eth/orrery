@@ -522,7 +522,13 @@ def parse_screen(text, command, harness=None):
     starts = [i for i, line in enumerate(lines) if len(line)-len(line.lstrip(' '))<=2 and line.lstrip(' ').startswith(HEADINGS)]
     if len(starts) != 1:
         return _cancel_only(text, harness, command)
-    prefix = _strip_startup_header([line.strip() for line in lines[:starts[0]] if line.strip()])
+    history = [line for line in lines[:starts[0]] if line]
+    # A pane may start mid-example. Even a bare fence could open or close it,
+    # and stripping startup paths would discard a tilde fence.
+    if harness == 'codex' and lines[starts[0]].lstrip().startswith(HEADINGS[1]):
+        if any('```' in line or '~~~' in line for line in history):
+            return None
+    prefix = _strip_startup_header([line.strip() for line in history])
     lines = lines[starts[0]:]
     while lines and not lines[-1]:
         lines.pop()
@@ -579,8 +585,12 @@ def parse_screen(text, command, harness=None):
                 kind = 'mcp'
             except (ValueError, TypeError):
                 return None
-    elif (harness == 'codex' and not prefix and footer == 'Press enter to confirm or esc to cancel'
+    elif (harness == 'codex' and footer == 'Press enter to confirm or esc to cancel'
             and body[0] == HEADINGS[1]):
+        if prefix:
+            running = re.fullmatch(r'• Running (.+)', history[-1])
+            if not running or len(body) != 4 or body[3] != '$ ' + running[1]:
+                return None
         if (len(body) == 4 and body[1] == 'Environment: local' and body[2].startswith('Reason: ')
                 and len(body[2]) > 8 and body[3].startswith('$ ') and len(body[3]) > 2
                 and len(labels) == 3 and labels[0] == COMMAND_CHOICES[0] and labels[2] == COMMAND_CHOICES[2]

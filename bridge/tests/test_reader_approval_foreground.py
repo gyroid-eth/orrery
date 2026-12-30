@@ -11,7 +11,7 @@ import mobile_input
 import orrery_backend as backend
 import pane_submission as submission
 from test_mobile_input import bridge_fixture
-from test_reader_approval import COMMAND as CODEX_COMMAND, MCP, CHOICE3, hermes_approval
+from test_reader_approval import COMMAND as CODEX_COMMAND, MCP, CHOICE3, RUNNING, hermes_approval
 from test_reader_approval_folded import ready_record, screen
 
 
@@ -31,7 +31,7 @@ def foreground(monkeypatch, tmp_path):
         parent=SHELL_PID, group=EDITOR_PID, tty=TTY, pane_tty=TTY, comm='9.8.7',
         editor_state='S+', uid=os.getuid(), input=True, ambiguous=False,
         replace_during_capture=False, replace_on_send=None, wrapped_capture=False,
-        sent=[], dialog=DIALOG, shell='zsh', program='claude-code', provider='anthropic',
+        sent=[], width='80', height='24', dialog=DIALOG, shell='zsh', program='claude-code', provider='anthropic',
     )
 
     def processes(*_):
@@ -67,7 +67,7 @@ def foreground(monkeypatch, tmp_path):
         metadata = {
             'session_id': '$2', 'session_name': bridge.config.session,
             'pane_id': pane, 'pane_pid': str(state.pane_pid), 'pane_tty': '/dev/' + state.pane_tty,
-            'pane_width': '80', 'pane_height': '24', 'pane_in_mode': '0',
+            'pane_width': state.width, 'pane_height': state.height, 'pane_in_mode': '0',
             'alternate_on': '0', 'pane_current_command': state.shell, 'pane_dead': '0',
         }
         return ['\t'.join(metadata[name[2:-1]] for name in fields.split('\t'))]
@@ -192,6 +192,35 @@ async def test_wrapped_codex_approval(shell_editor, npm, dialog, kind, key):
     result = await client.request('answer', token=view['token'], choice=1, operation='fixture')
     assert result['state'] == 'sent' and len(state.sent) == 1
     assert state.sent[0].endswith(key + b'\n')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('height,history', [
+    (42, '  >_ OpenAI Codex (v0.179.0)\n     ~/fixture/ws\n\n  Tip: ...\n\n\n› Run the fixture.'),
+    (24, '  >_ OpenAI Codex (v0.179.0)\n     ~/fixture/ws\n\n  Tip: ...\n\n› Run the fixture.'),
+    (24, '• Previous step completed.'),
+])
+async def test_wrapped_codex_command_after_history(shell_editor, height, history):
+    bridge, state = shell_editor
+    state.width, state.height = '140', str(height)
+    state.dialog = history + '\n\n\n' + RUNNING + '\n\n\n  ' + CODEX_COMMAND
+    state.dialog = '\n' * (height - len(state.dialog.splitlines())) + state.dialog
+    client = Desktop(bridge)
+    view = await client.review()
+    assert view['state'] == 'ready' and view['kind'] == 'command'
+    result = await client.request('answer', token=view['token'], choice=3, operation='fixture')
+    assert result['state'] == 'sent' and len(state.sent) == 1 and state.sent[0].endswith(b' Escape\n')
+
+
+@pytest.mark.asyncio
+async def test_wrapped_codex_history_still_binds_the_approval(shell_editor):
+    bridge, state = shell_editor
+    state.dialog = '› First request\n' + RUNNING + '\n' + CODEX_COMMAND
+    client = Desktop(bridge)
+    view = await client.review()
+    state.dialog = state.dialog.replace('First request', 'Other request')
+    assert await client.submit(view) == 'changed'
+    assert not state.sent
 
 
 @pytest.fixture(params=['codex', 'hermes'])
