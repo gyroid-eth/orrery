@@ -1209,7 +1209,9 @@ def install_routes(app,coordinator):
             if instance_identity_capability:options['instance_identity_capability']=True
             tickets=request.headers.getall('X-ORRERY-Ink-Ticket', [])
             if tickets:
-                if operation not in ('commit','queue') or len(tickets)!=1 or not re.fullmatch(r'[0-9a-f]{48}',tickets[0]):
+                enqueue = operation == 'queue' and isinstance(payload, dict) and payload.get('action') == 'queue'
+                if ((operation != 'commit' and not enqueue) or len(tickets)!=1
+                        or not re.fullmatch(r'[0-9a-f]{48}',tickets[0])):
                     raise InputRefused('input_header_invalid')
                 options['ink']=tickets[0]
             value=await coordinator.request(operation,payload,**options)

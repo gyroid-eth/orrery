@@ -2155,7 +2155,8 @@ class SessionBridgeManager:
                           'mail_instance_id', 'mail_agent_id'}
                 if not steer:
                     fields.add('mode')
-                if (set(payload) - fields or payload.get('session') != session
+                if (ink is not None and mode in ('queue-status', 'promote')
+                        or set(payload) - fields or payload.get('session') != session
                         or payload.get('incarnation') != bridge._incarnation or not plain_steer_text(data)):
                     await peer.send_json(dict(type='input-ack', id=ack, paneId=pane_id,
                                               status='refused', reason='invalid-steer-input'))

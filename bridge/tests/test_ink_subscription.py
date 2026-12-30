@@ -93,7 +93,9 @@ def test_same_path_respects_composer(tmp_path, monkeypatch, other, phone, shared
     asyncio.run(exercise())
 
 
-@pytest.mark.parametrize('scenario', ['close','late','concurrent','lost','discard','exception','unknown','inflight'])
+@pytest.mark.parametrize('scenario', ['close','late','concurrent','lost','discard','exception','unknown','inflight',
+                                      'http-capability','http-queue-status','http-promote','ws-queue-status','ws-promote',
+                                      'http-queue','ws-queue'])
 def test_shared_draft_transfer(tmp_path, scenario, monkeypatch):
     import base64
     doc = tmp_path/'sample.png'
@@ -104,6 +106,17 @@ def test_shared_draft_transfer(tmp_path, scenario, monkeypatch):
     app.router.add_post('/ink', backend.preview_ink)
     a,b,uid = [secrets.token_hex(24) for _ in range(3)]
     stroke = [uid, 1, dict(type=0,w=4,color='#123456',alpha=50), base64.b64encode(bytes(16)).decode()]
+    if scenario.startswith(('http-', 'ws-')):
+        from unittest.mock import AsyncMock
+        import mobile_input
+        transport, action = scenario.split('-', 1)
+        write = AsyncMock(return_value='accepted')
+
+        class Coordinator:
+            async def request(self, operation, payload, *, ink):
+                return dict(state=await store.ink_writer(ink, None, write)())
+
+        mobile_input.install_routes(app, Coordinator())
 
     async def run():
         async with TestServer(app) as server, ClientSession() as http:
@@ -133,7 +146,33 @@ def test_shared_draft_transfer(tmp_path, scenario, monkeypatch):
             async def claim(device):
                 return (await post(device,'claim',ids=[uid]))['taken']
 
-            if scenario=='concurrent':
+            if scenario.startswith(('http-', 'ws-')):
+                ticket = await claim(b)
+                assert ticket
+                if transport == 'http':
+                    headers = {'Origin':str(server.make_url('/')).rstrip('/'),
+                               'X-ORRERY-Mobile-Contract':mobile_input.CONTRACT, 'X-ORRERY-Ink-Ticket':ticket}
+                    async with http.post(server.make_url('/_mobile/terminal/queue'), headers=headers,
+                                         json=dict(action=action)) as response:
+                        assert response.status == (200 if action == 'queue' else 403)
+                else:
+                    from types import SimpleNamespace
+                    peer = AsyncMock()
+                    bridge = SimpleNamespace(config=SimpleNamespace(session=None), clients={peer},
+                                             _closed=False, _incarnation='fixture', submit_prompt=write)
+                    manager = backend.SessionBridgeManager('tmux', tmp_path, ink_store=store)
+                    state = SimpleNamespace(bridge=bridge)
+                    manager._find_attached_pane = lambda *_: state
+                    await manager.handle_message(peer, set(), dict(type='submit-prompt', mode=action, paneId='%1',
+                        session=None, incarnation='fixture', inputAck='1:1', data='draft', inkTicket=ticket))
+                    assert peer.send_json.await_args.args[0]['status'] == ('accepted' if action == 'queue' else 'refused')
+                if action == 'queue':
+                    assert (await post(a,'join',target=target))['draft'] == [[uid]]
+                    write.assert_awaited_once()
+                else:
+                    assert (await post(b,'join',target=target))['draft'] == [stroke]
+                    write.assert_not_awaited()
+            elif scenario=='concurrent':
                 first, second = await asyncio.gather(claim(a),claim(b))
                 writes=[]
                 async def deliver():
