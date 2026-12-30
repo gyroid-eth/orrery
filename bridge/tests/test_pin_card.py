@@ -1,4 +1,5 @@
 
+import base64
 import pytest
 from page_reload import reload_page
 import json
@@ -539,6 +540,13 @@ def peer_reader(cockpit, kind='image', cold=False):
           return Response.json({ok:true,kind:'html',document_path:'/remote/report.html',
             text:"<h1 style='margin:0'>Peer page</h1><script>top.postMessage(document.querySelector('h1').textContent,'*')</script>"});
         }
+        if(['obj','stl','step'].includes(peerKind)){
+          if(op==='conversation')return Response.json({ok:true,events:[{id:'mesh1',kind:'text',role:'assistant',
+            text:'Remote model',files:[{kind:'file',label:'part.'+peerKind,ref:id}]}]});
+          if(path.endsWith('/conversation/preview')){
+            modelReads.push(url.search);return Response.json(remoteModel);
+          }
+        }
         const label={image:'boat.png',md:'paper.md',pdf:'paper.pdf'}[peerKind];
         if(op==='conversation')return Response.json({ok:true,events:[{id:'img1',kind:'text',role:'assistant',
           text:'Remote file',references:[{id,label,...(peerKind==='pdf'?{pdf_location:'1'.repeat(64)}:{}),kind:peerKind==='image'?'image':'file'}]}]});
@@ -567,6 +575,62 @@ def peer_reader(cockpit, kind='image', cold=False):
     assert js("voicePeerIdentity(activeRemoteTab())?.mail_agent_id") == (None if cold else 13)
     wait("(cold||pinDeck.enabled())&&!!document.querySelector('.conversation-panel:not([hidden]) .conversation-files .conversation-file')")
     return js,wait,client
+
+
+def peer_model(cockpit,fmt):
+    from test_mesh_preview import OBJ, STL
+    js,wait,client=peer_reader(cockpit,fmt)
+    model=dict(ok=True,kind='mesh',format=fmt,data=base64.b64encode(OBJ if fmt=='obj' else STL).decode(),
+               mesh_version='1'*64,document_path='/remote/part.'+fmt,label='part.'+fmt)
+    js('window.modelReads=[];window.remoteModel='+json.dumps(model)+';0')
+    return js,wait,client
+
+
+@pytest.mark.parametrize('fmt',['obj','stl'])
+def test_peer_mesh_comment(cockpit,fmt):
+    js,wait,client=peer_model(cockpit,fmt)
+    if not js("!!document.createElement('canvas').getContext('webgl2')"):
+        pytest.skip('WebGL 2 unavailable in this browser')
+    peer_click(js,client,'.conversation-file')
+    wait("!!document.querySelector('.conversation-preview-add-mesh-note')")
+    assert js('modelReads')==['?name=Remote&ref='+'a'*32]
+    assert js("!document.querySelector('.conversation-reveal,.conversation-file-pin-action')")
+    js.press('.conversation-preview-add-mesh-note')
+    js.press('.mesh-more')
+    js.press('[aria-label="View from +Z"]')
+    wait("document.querySelector('.mesh-views').inert")
+    x,y=js("""(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      const b=document.querySelector('.conversation-preview-content canvas').getBoundingClientRect();
+      return [b.left+b.width/2-.11*Math.min(b.width,b.height),b.top+b.height/2]})()""")
+    _drag(client,x,y,x,y)
+    wait("document.activeElement===document.querySelector('.conversation-pdf-region-editor textarea')")
+    client.call('Input.insertText',text='Round here')
+    js.press('.conversation-pdf-region-add')
+    wait("document.querySelectorAll('.mesh-pin').length===1")
+    peer_click(js,client,'.conversation-preview-close')
+    js.press('.pin-card .pin-number')
+    wait("document.querySelectorAll('.mesh-pin').length===1")
+    js.press('#promptSend')
+    wait("commits===1&&!pinDeck.reader.hasReference")
+    assert js("sent.length===1&&sent[0].includes('Round here')")
+    js("setActive('%901')")
+    wait("activeSession()==='ReviewFixture'&&!document.querySelector('.conversation-preview-content canvas')")
+
+
+@pytest.mark.parametrize('fmt,change,message',[
+    ('step','0','Export as STL'),
+    ('obj','delete remoteModel.data','Update ORRERY'),
+    ('obj',"remoteModel.format='stl'",'Invalid 3D'),
+    ('stl',"remoteModel.mesh_version='bad'",'Invalid 3D'),
+    ('stl',"remoteModel.data='AAAA'.repeat(1398102)",'4 MiB'),
+])
+def test_peer_mesh_rejected(cockpit,fmt,change,message):
+    js,wait,client=peer_model(cockpit,fmt)
+    js(change+';0')
+    peer_click(js,client,'.conversation-file')
+    wait(f"document.querySelector('.conversation-preview-content')?.textContent.includes('{message}')")
+    assert js("!document.querySelector('.conversation-preview-content canvas')&&commits===0")
+    assert js("modelReads.length")==int(fmt!='step')
 
 
 def peer_click(js,client,selector):

@@ -21940,6 +21940,7 @@ const conversationView=(()=>{
             return {text:data.text,document_path:data.document_path};
           };
         },
+        meshPeer:()=>activeRemoteSourceTab()?.key,
         async read(agentKey,{before=null,after=null,signal,wait=0,reader=null,limit=null}={}){
           const tab=remoteTabs.get(agentKey)||remoteRecords.get(agentKey);
           if(!tab)return baseSource.read(agentKey,{before,after,signal,wait,reader,limit});
