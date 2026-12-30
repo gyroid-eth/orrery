@@ -1339,7 +1339,7 @@ def test_cockpit_local_collision_badge_tracks_live_local_machine_name(cockpit):
     assert "Studio" not in badges["rosterText"]
 
 
-def test_cockpit_machine_tag_layout_follows_roster_grouping_and_peer_toggle(cockpit):
+def setup_machine_tags(cockpit):
     js, wait, _, _, _ = cockpit
     stable_roster(js)
     js("""rosterAnnotationEpoch++;
@@ -1356,6 +1356,41 @@ def test_cockpit_machine_tag_layout_follows_roster_grouping_and_peer_toggle(cock
       OrreryPeerFixture.setEnabled(true);""")
     wait("document.querySelector('#roster .agent.peer-agent') !== null")
 
+
+@pytest.mark.parametrize("width", [272, 220])
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_machine_tag_right_edge(cockpit, width, theme):
+    setup_machine_tags(cockpit)
+    js, wait, *_ = cockpit
+    js(f"""OrreryColorTheme.setPreference('{theme}');
+      document.querySelector('.grid').style.setProperty('--roster-track','{width}px');
+      setRosterGrouping('team');OrreryPeerFixture.setEnabled(true)""")
+    wait("document.querySelector('#roster .peer-agent .peer-machine-tag') !== null")
+    assert js("OrreryColorTheme.resolved") == theme
+    assert js("document.querySelector('.roster').getBoundingClientRect().width") == pytest.approx(width, abs=1)
+    rows = js("""(()=>{
+      const tags=[...document.querySelectorAll('#roster .peer-machine-tag')];
+      const rect=(tag,selector)=>tag.closest('.agent').querySelector(selector).getBoundingClientRect();
+      const pins=tags.map(tag=>rect(tag,'.pin-toggle'));
+      const edges=tags.map(tag=>tag.getBoundingClientRect().right);
+      const roster=tags[0].closest('.roster');
+      roster.classList.add('select-mode');
+      const results=tags.map((tag,i)=>{
+        const r=tag.getBoundingClientRect(), check=rect(tag,'.bulk-check');
+        return [pins[i].width, pins[i].right-edges[i], r.right-edges[i], r.top-check.bottom];
+      });
+      roster.classList.remove('select-mode');
+      return results;
+    })()""")
+    assert len(rows) >= 2
+    for pin_width, delta, shift, clearance in rows:
+        assert pin_width > 0 and abs(delta) <= 1, rows
+        assert abs(shift) <= 1 and clearance >= 0, rows
+
+
+def test_cockpit_machine_tag_layout_follows_roster_grouping_and_peer_toggle(cockpit):
+    setup_machine_tags(cockpit)
+    js, *_ = cockpit
     for mode, enabled, demo in [('machine', True, False), ('team', True, False), ('machine', True, False),
                                 ('team', True, False), ('team', True, True), ('team', False, False)]:
         js(f"OrreryDemo.on=false; setRosterGrouping('{mode}'); OrreryPeerFixture.setEnabled({str(enabled).lower()});")
