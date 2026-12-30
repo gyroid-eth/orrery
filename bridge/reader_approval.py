@@ -47,6 +47,10 @@ def _is_permission_footer(footer):
 
 AUTO_MODE_RULE = re.compile(r'^Rule .+ overrides auto mode\.$')
 AUTO_MODE_HINT = '/permissions to let auto mode decide'
+READING_CAUTION = ("Claude Code can't be sure it read this command the way the shell will, so it can't rule out "
+                   "a dangerous removal. Read the command, and don't go ahead if you can't tell what it does.")
+BLOCK_COUNTDOWN = re.compile(r'(⚠ Claude Code will automatically block this request) in [0-9]:[0-5][0-9]'
+                             r'(, to avoid holding up an unattended session)')
 HOOK_HEADER = re.compile(r'^\s*[|│]?\s*Hook PreToolUse:([\w.-]+) requires confirmation for this command:\s*$')
 HOOK_TAG = re.compile(r'^\s*\[[^\]]+\]')
 HOOK_TAG_END = re.compile(r'\s*\[[^\]]+\]\s*$')
@@ -198,6 +202,28 @@ def _without_auto_mode_notice(rows):
     return result
 
 
+def _command_note(rows):
+    """Split off what Claude Code itself prints below the command's last rule.
+
+    It can say there that it is unsure how the shell reads the command, and
+    that it will block the request by itself. The person needs both to answer,
+    so they are shown with the command. Any other text stays with the command
+    and keeps the fail-closed path.
+    """
+    last = max((index for index, row in enumerate(rows) if PERMISSION_RULE.fullmatch(row.strip())), default=None)
+    if last is None:
+        return rows, None
+    # Keep a lone '…' here: a cut note is not one of the known two.
+    text = ' '.join(line for line in (COMMAND_PREFIX.sub('', row).strip() for row in rows[last + 1:]) if line)
+    caution = READING_CAUTION if text.startswith(READING_CAUTION) else ''
+    rest = text[len(caution):].strip()
+    countdown = BLOCK_COUNTDOWN.fullmatch(rest)
+    if not text or rest and not countdown:
+        return rows, None
+    # The time left changes on every redraw; the request stays the same.
+    return rows[:last + 1], '\n'.join(part for part in (caution, countdown and ''.join(countdown.groups())) if part)
+
+
 def parse_permission_screen(text, harness, command):
     """Read a Claude Bash dialog. Only a folded dialog needs the record.
 
@@ -246,10 +272,14 @@ def parse_permission_screen(text, harness, command):
             after_rule = False
     command_rows = block if hook_at is None else block[:hook_at]
     hook_rows = [] if hook_at is None else block[hook_at + 1:]
+    note = None
+    if header is not None:
+        command_rows, note = _command_note(command_rows)
     command = [_visible(row) for row in command_rows if not PERMISSION_RULE.fullmatch(row.strip())]
     hook = '\n'.join(line for line in (HOOK_TAG_END.sub('', _visible(row)).strip() for row in hook_rows
                                        if not HOOK_TAG.match(row.strip()) and not PERMISSION_RULE.fullmatch(row.strip()))
                       if line) or None
+    hook = '\n'.join(part for part in (note, hook) if part) or None
     command = [line for line in command if line]
     if not command or header is None and (hook_match is None or hook_match[1] != 'Bash'):
         return None
@@ -753,8 +783,9 @@ class ApprovalCoordinator:
             fields = [snapshot['identity'], parsed]
         elif parsed and parsed['kind'] == 'permission':
             # The folded screen may not change while another pending call
-            # becomes the one a fresh inspect would use.
-            fields = [snapshot['identity'], parsed['body'], parsed.get('record_digest'),
+            # becomes the one a fresh inspect would use. The reason is part of
+            # what the person read: a note that comes or goes needs a new look.
+            fields = [snapshot['identity'], parsed['body'], parsed.get('record_digest'), parsed.get('reason'),
                       parsed['selected'], tuple(c['label'] for c in parsed['choices'])]
         return hashlib.sha256(json.dumps([b._incarnation, b.config.session_created, fields], sort_keys=True).encode()).hexdigest()
 
