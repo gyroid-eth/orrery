@@ -273,6 +273,57 @@ def test_mail_order_and_zoom_are_folded_into_the_menu(tour_browser):
     assert evaluate("document.getElementById('gooCount').hidden") is True
 
 
+@pytest.mark.parametrize('wait_for_tip', [False, True])
+def test_anchor_tip_does_not_cover_open_menu(tour_browser, wait_for_tip):
+    client, evaluate = tour_browser
+    evaluate("document.querySelectorAll('.flight-guide,.flight-ring,.flight-here').forEach(e=>{e.hidden=true})")
+    label = evaluate("gooAnchor.getAttribute('aria-label')")
+    assert label.startswith('Graph and mail tools')
+    point = evaluate("""(()=>{const r=gooAnchor.getBoundingClientRect();
+      return {x:r.left+r.width/2,y:r.top+r.height/2}})()""")
+
+    def move(pos):
+        client.call('Input.dispatchMouseEvent', type='mouseMoved', **pos)
+
+    def click():
+        for kind in ('mousePressed', 'mouseReleased'):
+            client.call('Input.dispatchMouseEvent', type=kind, button='left', clickCount=1, **point)
+
+    visible = """(()=>{const tip=OrreryTooltip.element();
+      return !!tip && getComputedStyle(tip).visibility==='visible' && +getComputedStyle(tip).opacity>0})()"""
+    move(point)
+    if wait_for_tip:
+        assert wait(evaluate, visible + " && gooAnchor.hasAttribute('aria-describedby')")
+    click()
+    assert evaluate("OrreryGoo.isOpen()")
+    immediate = evaluate(visible)
+    time.sleep(.45)
+    state = evaluate("""(()=>{
+      const tip=OrreryTooltip.element().getBoundingClientRect(),missed=[],covered=[];
+      const buttons=[...document.querySelectorAll('#gooUI .goo-bubble.is-present')];
+      for(const b of buttons){
+        const r=b.getBoundingClientRect();
+        if(!b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))missed.push(b.dataset.goo);
+        if(r.right>tip.left && r.left<tip.right && r.top<tip.bottom && r.bottom>tip.top)covered.push(b.dataset.goo);
+      }
+      return {count:buttons.length,missed,covered};
+    })()""")
+    assert state['count'] == 10 and not state['missed'], state
+    assert not evaluate(visible) and not immediate, state
+    assert evaluate("!gooAnchor.title && gooAnchor.getAttribute('aria-label')") == label
+    move({'x': 50, 'y': 50})
+    move(point)
+    time.sleep(.25)
+    assert not evaluate(visible)
+    click()
+    assert evaluate("!OrreryGoo.isOpen()")
+    move({'x': 50, 'y': 50})
+    time.sleep(.3)
+    move(point)
+    assert wait(evaluate, visible + " && gooAnchor.hasAttribute('aria-describedby')", .5)
+    assert evaluate("gooAnchor.getAttribute('aria-label')") == label
+
+
 def test_hover_waits_350ms_and_leaving_closes(tour_browser):
     _, evaluate = tour_browser
     evaluate("""document.getElementById('gooWrap').dispatchEvent(

@@ -151,7 +151,7 @@ function disabledFor(id){
 function paintLabel(button,label,title=label){
   button.setAttribute('aria-label',label);
   if(button.dataset.tip===title)return;
-  button.title=title;
+  if(!button.hasAttribute('data-tip-off'))button.title=title;
   button.dataset.tip=title;
   if(button.hasAttribute('aria-describedby'))window.OrreryTooltip?.show(button);
 }
@@ -258,6 +258,14 @@ function setOpen(next,{focus=false,returnFocus=false}={}){
   else openedByHover=false;
   wrap.classList.toggle('is-open',next);
   anchor.setAttribute('aria-expanded',String(next));
+  anchor.toggleAttribute('data-tip-off',next);
+  if(next){
+    // Cancel delayed hover and finish the fade before the top row appears.
+    const tooltip=window.OrreryTooltip;
+    tooltip?.hide();
+    tooltip?.element()?.getAnimations().forEach(animation=>animation.finish());
+    anchor.removeAttribute('title');
+  }else anchor.title=anchor.dataset.tip;
   ui.inert=!next;
   ui.setAttribute('aria-hidden',String(!next));
   if(next){
