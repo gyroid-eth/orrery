@@ -92,6 +92,8 @@ def valid_action(action, value):
         return value is None
     if action == "effort":
         return value is None or (isinstance(value, str) and EFFORT.fullmatch(value) is not None)
+    if action == "speed":
+        return value in ("standard", "fast")
     if action == "switch":
         return (isinstance(value, dict) and set(value) <= SWITCH | {"message", "check_only", "seen"}
                 and all(isinstance(value.get(key), str) and value[key] for key in ("provider", "model"))
@@ -532,7 +534,7 @@ class SessionActions:
         before = result = None
         try:
             before = self._notify_session_change(name)
-            row = await self._require_row(name, ref, live=action in {"exit", "effort", "switch"})
+            row = await self._require_row(name, ref, live=action in {"exit", "effort", "speed", "switch"})
             if original is not None and not same(original, row, TARGET):
                 raise Refused("The session changed. Refresh to continue")
             if action == "approval_mode" and (original is not None or not valid_action(action, value)
@@ -565,14 +567,17 @@ class SessionActions:
                     result.update(booked)
             elif action == "switch":
                 result = await self._switch(row, value, authorized)
-            elif action == "effort":
+            elif action in ("effort", "speed"):
                 # A per-request change: no stop, no restart, no resume.
-                if row.get("effort_live") is not True:
+                if action == "speed":
+                    if row.get("speed_live") is not True:
+                        raise Refused("Speed is unavailable for this Codex session")
+                elif row.get("effort_live") is not True:
                     raise Refused("This harness uses its launch effort only.")
                 changed = await self._write(authorized, "/api/jump",
-                    {"session": name, "effort": value, "expected_start": start(row)},
-                    stage="effort", timeout=20)
-                result = dict(ok=True, result="effort", value=changed.get("value"),
+                    {"session": name, action: value, "expected_start": start(row)},
+                    stage=action, timeout=20)
+                result = dict(ok=True, result=action, value=changed.get("value"),
                               pending=changed.get("pending") is True)
             elif action == "resume":
                 can_resume, reason = resume_control(row)

@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import subprocess
 
+import pytest
+
 
 SOURCE = (Path(__file__).resolve().parents[1] / "cockpit.html").read_text(encoding="utf-8")
 RENDERER = SOURCE.split("const AGENT_DETAIL_HARNESSES=", 1)[1].split("function positionAgentDetail(", 1)[0]
@@ -23,6 +25,23 @@ def render(agent, home="/home/fixture", api=45, mini=False):
 
 OFF_HELP = ('This status covers only tools provided by ORRERY. '
             'It excludes programs run directly from the shell.')
+
+
+@pytest.mark.parametrize("mini", [False, True])
+def test_fast_is_beside_the_running_codex_effort_only(mini):
+    agent = {"name": "CopperFixture", "program": "codex-cli", "running": True, "harness_kind": "codex",
+             "speed_live": True, "speed": "fast", "session_action_revision": "a" * 64,
+             "effort_live": True, "efforts": ["low", "high"]}
+    for speed, pressed, label in (("fast", "true", "Fast"), ("standard", "false", "Fast"), (None, "mixed", "Fast ?")):
+        markup = render(agent | {"speed": speed}, mini=mini)
+        button = re.search(r'<button type="button" class="live-fast"[^>]*aria-pressed="(\w+)"[^>]*>.*?</svg>([^<]*)</button>',
+                           markup, re.DOTALL)
+        assert button and button.groups() == (pressed, label)
+        assert 'title="Fast may use more of your usage limit."' in button[0]
+        assert markup.index("effort-detail-host") < markup.index("data-live-fast")
+    for change in ({"speed_live": False}, {"running": False}, {"harness_kind": "claude"},
+                   {"session_action_revision": None}):
+        assert "data-live-fast" not in render(agent | change, mini=mini)
 
 
 def test_card_displays_current_values_and_permission_controls():
