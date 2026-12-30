@@ -326,6 +326,9 @@ def add_peer(js):
               {id:'b',slug:'node-b',name:'node-b',isLocal:false,shareable:true}],
             agents:[{name:'PeerFixture',agent_id:2,mail_agent_id:2,mail_instance_id:'b',machine_id:'b',isLocal:false,
               shareable:true,program:'codex',running:true,act_state:'wait'}]};
+          const fetchBeforePeer=window.fetch;
+          window.fetch=(url,...args)=>url==='/telemetry/peer-snapshot'
+            ?Promise.resolve(Response.json(peers)):fetchBeforePeer(url,...args);
           OrreryPeerFixture.setLiveSnapshot(peers);OrreryPeerFixture.setEnabled(true);
           window.peer=OrreryPromptRecipients.buildCandidates(currentAgents,OrreryPeerFixture).find(a=>a.name==='PeerFixture')""")
 
@@ -459,6 +462,7 @@ def test_words_dictated_while_another_machine_answers_stay(cockpit,mixed):
     js,wait,_=ready(cockpit)
     js("currentAgents[0].running=true")
     add_peer(js)
+    wait("peerSnapshotPending === 0 && OrreryPeerFixture.isLiveMode()")
     js("""relayRemoteBatch=([tab],payload)=>new Promise(resolve=>{
             window.sentDraft=payload.draft;window.acceptPeer=()=>resolve([{tab,ok:true}]);});
           promptRecipients.set("""+("['ReviewFixture',peer]" if mixed else "[peer]")+""");

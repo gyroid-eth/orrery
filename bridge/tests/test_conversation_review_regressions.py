@@ -66,6 +66,12 @@ def cockpit(request):
             if path.startswith('/cockpit-assets/'):
                 self.path = '/assets/' + path.rsplit('/', 1)[-1]
                 return super().do_GET()
+            if path.startswith('/telemetry/static/') and path.endswith('.js'):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if path.startswith(("/telemetry/", "/api/")):
                 status, data = (200, {"agents": [], "prefs": {}})
                 if path == '/telemetry/conversation' and callable(preference):
