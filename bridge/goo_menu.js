@@ -34,13 +34,12 @@ const ACTIONS=[
   {id:'view-planetarium',icon:'ringed-planet',kind:'radio',name:'Planetarium',mode:'telemetry'},
 ];
 const HOME={
-  // Keep the header clear and leave 2px between the 38px hit boxes.
-  planetarium:[14,120],expand:[-26,120],graph:[-66,80],
-  appearance:[-106,74],'zoom-in':[-106,34],'zoom-out':[-66,40],
-  view:[14,80],order:[-26,80],filter:[-26,40],worktrees:[14,40],
+  planetarium:[10,116],expand:[-28,113],graph:[-63,97],
+  appearance:[-91,71],'zoom-in':[-110,38],'zoom-out':[-116,0],
+  view:[7,74],order:[-32,67],filter:[-63,39],worktrees:[-74,0],
 };
-const ZOOM_HOME={'zoom-in':[0,46],'zoom-out':[0,90]};
-const VIEW_HOME={'view-lineage':[0,46],'view-focus':[0,90],'view-planetarium':[0,134]};
+const ZOOM_HOME={'zoom-in':[-46,0],'zoom-out':[-90,0]};
+const VIEW_HOME={'view-lineage':[-46,0],'view-focus':[-90,0],'view-planetarium':[-134,0]};
 const bubbles=ACTIONS.map(action=>{
   const btn=document.createElement('button');
   btn.type='button';

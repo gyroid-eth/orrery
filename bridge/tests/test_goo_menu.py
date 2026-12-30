@@ -23,6 +23,17 @@ def open_goo(evaluate):
         animation=>animation.pending||animation.playState==='running')""")
 
 
+def bubble_offsets(evaluate):
+    return evaluate("""(()=>{
+      const a=gooAnchor.getBoundingClientRect();
+      return Object.fromEntries([...gooUI.querySelectorAll('.goo-bubble.is-present')].map(b=>{
+        const r=b.getBoundingClientRect();
+        return [b.dataset.goo,[Math.round((r.left+r.right-a.left-a.right)/2),
+                               Math.round((r.top+r.bottom-a.top-a.bottom)/2)]];
+      }));
+    })()""")
+
+
 def click_bubble(evaluate, prefix):
     return evaluate(
         "(()=>{const b=[...document.querySelectorAll('.goo-bubble:not([hidden])')]"
@@ -124,6 +135,9 @@ def test_expand_and_view_are_real_states_on_the_closed_origin(tour_browser):
     open_goo(evaluate)
     click_bubble(evaluate, 'Mini graph:')
     assert wait(evaluate, "document.querySelector('[data-goo=view-focus]').matches(':focus')")
+    assert wait(evaluate, "!gooUI.getAnimations({subtree:true}).length")
+    assert bubble_offsets(evaluate) == {'view-lineage': [-46, 0], 'view-focus': [-90, 0],
+                                        'view-planetarium': [-134, 0]}
     choices = evaluate("""[...document.querySelectorAll('#gooUI [role=menuitemradio]:not([hidden])')].map(b=>[
       OrreryTooltip.resolveLabel(b),b.getAttribute('aria-label'),b.getAttribute('data-icon'),b.getAttribute('aria-checked'),
       b.classList.contains('is-on'),b.textContent.trim()])""")
@@ -475,26 +489,39 @@ def test_bubble_clearance(tour_browser, narrow):
         evaluate("document.querySelector('.grid').style.setProperty('--mail-track','260px');"
                  "window.dispatchEvent(new Event('resize'));true")
         assert wait(evaluate, "Math.abs(mailRail.getBoundingClientRect().width-260)<2")
-    open_goo(evaluate)
     for count in (0, 12):
-        state = evaluate("""(()=>{
+        evaluate("""(()=>{
           const badge=document.querySelector('.mail-attention-badge');
           badge.hidden=false;
           badge.querySelector('.mail-attention-count').textContent='%d';
+        })()""" % count)
+        open_goo(evaluate)
+        assert bubble_offsets(evaluate) == {
+            'planetarium': [10, 116], 'expand': [-28, 113], 'graph': [-63, 97],
+            'appearance': [-91, 71], 'zoom-in': [-110, 38], 'zoom-out': [-116, 0],
+            'view': [7, 74], 'order': [-32, 67], 'filter': [-63, 39], 'worktrees': [-74, 0],
+        }
+        state = evaluate("""(()=>{
+          const badge=document.querySelector('.mail-attention-badge');
+          badge.focus();
           const rect=e=>e.getBoundingClientRect();
           const items=[...document.querySelectorAll('.goo-bubble.is-present')].map(rect);
-          const controls=[...document.querySelectorAll('.mail-head button:not(.goo-bubble),.mail-head .tag')].map(rect).filter(r=>r.width);
           const pane=rect(document.getElementById('mailRail'));
-          const gap=(a,b)=>Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom);
           return {count:items.length, badgeWidth:rect(badge).width,
-            badge:Math.min(...items.map(r=>gap(r,rect(badge)))),
-            controls:Math.min(...items.flatMap(r=>controls.map(c=>gap(r,c)))),
-            pairs:Math.min(...items.flatMap((r,i)=>items.slice(i+1).map(s=>gap(r,s)))),
+            hidden:getComputedStyle(badge).visibility==='hidden'&&
+              getComputedStyle(badge).pointerEvents==='none'&&document.activeElement!==badge,
             inside:items.every(r=>r.left>=pane.left&&r.right<=pane.right&&r.top>=pane.top&&r.bottom<=pane.bottom)};
-        })()""" % count)
+        })()""")
         assert state['badgeWidth'] > 0
         assert state['count'] == 10 and state['inside']
-        assert min(state['badge'], state['controls'], state['pairs']) >= 2, state
+        assert state['hidden']
+        evaluate("gooAnchor.click()")
+        assert evaluate("""(()=>{
+          const badge=document.querySelector('.mail-attention-badge');
+          badge.focus();
+          return getComputedStyle(badge).visibility==='visible'&&
+            getComputedStyle(badge).pointerEvents!=='none'&&document.activeElement===badge;
+        })()""")
 
 
 def test_ten_bubbles_stay_inside_a_260px_short_pane(tour_browser):
@@ -684,6 +711,7 @@ def test_zoom_mode_stays_compact_in_a_260px_pane(tour_browser):
         open:OrreryGoo.isOpen(),transform:by('Zoom in').style.transform};})()""")
     assert state['other'] < .05, state
     assert state['zoom'] == pytest.approx(46, abs=2), state
+    assert bubble_offsets(evaluate) == {'zoom-in': [-46, 0], 'zoom-out': [-90, 0]}
 
 
 def test_real_mouse_graph_input_does_not_close_the_zoom_row(tour_browser):
