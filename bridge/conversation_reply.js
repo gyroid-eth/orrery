@@ -144,6 +144,8 @@
   function pinDeck({host,input,attachments,identity,windowOwner,session,getTarget,onError,refreshPrompt,persistPrompt,draftRevision,accepted}){
     let key,record={revision:null},pending=false,collapsed=false,restoring=false,queue=Promise.resolve(),generation=0;
     let sending=false,windowAtOpen,restoreFailed=false;
+    // Keep the original comparison revision even when another window won the write.
+    const unsaved=new Map();
     function toggle(){
       if(pending||reader.pinBusy())return;
       collapsed=!collapsed;
@@ -232,7 +234,7 @@
       return persist(reader.hasReference||record.legacy?snapshot():null,inkOnly);
     }
     function persist(next,inkOnly=false){
-      const state=record,id=key;
+      const state=record,id=key,beforeSend=sending;
       if(!inkOnly)paint();
       if(typeof id==='object'){
         id.draft=next;
@@ -241,8 +243,17 @@
       }
       queue=queue.then(()=>storePins(id,state.revision,next)).then(()=>{
         state.revision=next?.revision??null;
+        unsaved.delete(id);
+        const migration=state.migration;
+        if(migration&&migration.local.draft===migration.draft)migration.local.draft=null;
+        state.migration=null;
         return true;
-      },error=>{onError(error.message);return false;});
+      },error=>{
+        if(next?.notes?.some(n=>n.image?.target?.pasted)||unsaved.has(id))
+          unsaved.set(id,{draft:beforeSend&&next?.pending?{...next,pending:false}:next,
+            revision:state.revision,migration:state.migration});
+        onError(error.message);return false;
+      });
       return queue;
     }
     function refresh(){
@@ -251,10 +262,10 @@
         const p=root.OrreryPastedImage?.pasted(note);
         return p&&!root.OrreryPastedImage.matches(p);
       });
-      if(key===id&&!mismatch&&(!record.blocked||!root.OrreryPastedImage.matches(record.blocked))){place();return;}
+      if(key===id&&!mismatch&&(!record.blocked||record.blockedOwner===root.pastedOwner())){place();return;}
       // Never migrate a window draft before its original recording is confirmed.
-      if(!mismatch&&local&&local===windowAtOpen&&reader.hasReference&&
-        (typeof key==='string'&&id===local||key===local&&local.pendingOwner?.())){refreshPrompt();return;}
+      if(local&&local===windowAtOpen&&reader.hasReference&&
+        (!mismatch&&typeof key==='string'&&id===local||key===local&&local.pendingOwner?.())){refreshPrompt();return;}
       const previous=new Set(reader.notes.map(n=>root.OrreryPastedImage?.pasted(n)?.id).filter(Boolean));
       if(previous.size)attachments.drop(attachments.entries.filter(e=>previous.has(e.pasteId)));
       root.OrreryPastedImage?.close();
@@ -270,8 +281,9 @@
       function load(data){
         if(!data)return;
         const originals=data.notes.map(n=>n.image?.target?.pasted).filter(Boolean);
-        record.blocked=originals.find(p=>!root.OrreryPastedImage?.matches(p));
+        record.blocked=originals.some(p=>!root.OrreryPastedImage?.matches(p));
         if(record.blocked){
+          record.blockedOwner=root.pastedOwner();
           restoreFailed=true;onError('Image notes belong to another conversation. Draft kept.');return;
         }
         record.revision=data.revision;pending=data.pending;collapsed=!pending&&data.collapsed;
@@ -286,7 +298,7 @@
             persistPrompt();
           }
         }
-        if(!data.notes.length)return;
+        if(!data.notes.length)return true;
         const restored=attachments.entries.slice();
         for(const {id:pasteId,file} of originals){
           if(!file||restored.some(e=>e.pasteId===pasteId))continue;
@@ -298,33 +310,49 @@
           ...(image?{imageRegionProof:root.OrreryImageRegionNote.restore(image)}:{}),
           ...(pdf?{pdfRegionProof:root.OrreryPdfRegionNote.restore(pdf)}:{})})));
         paint();
+        return true;
       }
       restoring=true;
       if(typeof id==='object'){
         try{load(id.draft);}finally{restoring=false;}
         return;
       }
-      queue=queue.then(()=>storePins(id)).then(data=>{
+      queue=queue.then(()=>unsaved.has(id)?unsaved.get(id).draft:storePins(id)).then(data=>{
         if(turn!==generation||id!==identity())return;
+        const fallback=unsaved.get(id);
+        if(fallback){
+          if(!data||load(data)){
+            record.revision=fallback.revision;
+            record.migration=fallback.migration;
+          }
+          return;
+        }
         const temporary=local===windowOwner()&&!local?.pendingOwner?.()&&local?.draft;
         if(!temporary){
-          load(data);
+          if(!load(data))return;
           if((data?.summary||data?.attachments?.length)&&!record.legacy){restoring=false;save();}
           return;
         }
         // Reopening the same region after Mail resolves uses the durable owner.
-        for(const {image,pdf} of temporary.notes){
+        const copy={...temporary,notes:temporary.notes.map(note=>({...note,
+          image:note.image&&{...note.image},pdf:note.pdf&&{...note.pdf}}))};
+        for(const {image,pdf} of copy.notes){
           if(pdf)delete pdf.number;
           const region=image||pdf;
           if(region?.key){
             const [owner,file]=JSON.parse(region.key);
-            if(owner===local.id)region.key=JSON.stringify([id,file]);
+            if(owner===local.id){
+              if(image?.target?.pasted)Object.assign(image,root.resolvePasteMail(local,image));
+              region.key=JSON.stringify([id,file]);
+            }
           }
         }
-        const merged=data?{...data,notes:[...data.notes,...temporary.notes],
-          pending:data.pending||temporary.pending}:temporary;
-        load(merged);record.revision=data?.revision??null;restoring=false;
-        local.draft=null;
+        const merged=data?{...data,notes:[...data.notes,...copy.notes],
+          pending:data.pending||copy.pending}:copy;
+        if(!load(merged))return;
+        record.revision=data?.revision??null;
+        record.migration={local,draft:temporary};
+        restoring=false;
         save();
       }).catch(error=>{
         if(turn===generation)restoreFailed=true;

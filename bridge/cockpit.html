@@ -21214,12 +21214,21 @@ const promptRecipients=OrreryPromptRecipients.mount({
   },
   onText:saveDraft,
 });
-function pastedOwner(){
-  const id=pinIdentity(),owner=window.imageReadOwner(),peer=activeRemoteTab();
+function pastedOwner(id=pinIdentity(),owner=window.imageReadOwner()){
+  const peer=activeRemoteTab();
   const agent=peer?.agent||currentAgentNamed(activeSession());
   const session=agent?.history_session_id||agent?.transcript_path;
   return id&&owner&&JSON.stringify([typeof id==='string'?id:id.id,owner,agent?.project_key||null,session||null]);
 }
+// Only fill in missing Mail fields. The window, recording and launch must still match.
+window.resolvePasteMail=(local,image)=>{
+  const pasted=image.target.pasted,owner=window.imageReadOwner();
+  if(!owner||activeRemoteTab()||pinWindow()!==local||!image.owner||
+     pasted.owner!==pastedOwner(local,image.owner))return null;
+  const previous=JSON.parse(image.owner),current=JSON.parse(owner);
+  if(previous.some((value,i)=>value!==current[i]&&!((i===2||i===3)&&value==null)))return null;
+  return {...image,owner,target:{pasted:{...pasted,owner:pastedOwner()}}};
+};
 const promptFiles=OrreryPromptAttachments.mount({
   openImage:(entry,icon)=>OrreryPastedImage.open(entry,icon),
   removeImage:entry=>OrreryPastedImage.remove(entry),

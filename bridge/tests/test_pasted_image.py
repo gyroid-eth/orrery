@@ -238,3 +238,98 @@ def test_late_paste_receipt_preserves_new_text(cockpit):
       promptInput.value='Next message';promptInput.dispatchEvent(new Event('input',{bubbles:true}));ack()""")
     wait("!pinDeck.pending")
     assert js("promptInput.value==='Next message'&&!promptFiles.entries.length&&delivered.length===1")
+
+
+def switch_mail(js, wait, agent_id):
+    js(f"""Object.assign(currentAgents[0],{{mail_instance_id:{repr('fixture') if agent_id else 'null'},
+        mail_agent_id:{agent_id or 'null'}}});pinDeck.refresh()""")
+    wait("!pinDeck.restoring")
+
+
+@pytest.mark.parametrize('existing',[False,True])
+def test_paste_mail_resolution(cockpit,existing):
+    js,wait,client=setup_paste(cockpit)
+    # A fresh recording without a Reader preview's pending document owner.
+    js("currentAgents[0].transcript_path='paste-record.jsonl';pinDeck.refresh()")
+    if existing:
+        annotate(js,wait,client)
+        # Simulate a later window before Mail supplies its durable identity.
+        client.call("Page.removeScriptToEvaluateOnNewDocument",identifier=js.storage_bootstrap)
+        reload_page(client,"typeof pinIdentity==='function'&&!window.__img")
+        js("clearTimeout(reconnectTimer);scheduleReconnect=()=>{}")
+        _setup_image_reader(cockpit,_img_payload(400,300))
+        js("""conversationView.close();Object.assign(currentAgents[0],{transcript_path:'paste-record.jsonl',act_state:'wait',running:true});
+          window.pasteShot=()=>promptFiles.add([new File([Uint8Array.from(atob(__imgPayload.data),x=>x.charCodeAt(0))],
+            'second.png',{type:'image/png'})]);
+          window.panel=sel=>document.querySelector('.pasted-panel '+sel);void 0""")
+    switch_mail(js,wait,None)
+    annotate(js,wait,client)
+    assert js("!!pinWindow().draft")
+    switch_mail(js,wait,33)
+    count=2 if existing else 1
+    assert js("pinDeck.enabled()&&pinDeck.reader.notes.length")==count
+    wait("!pinWindow().draft")
+    switch_mail(js,wait,34)
+    assert js("!pinDeck.reader.hasReference&&!promptFiles.entries.length")
+    switch_mail(js,wait,33)
+    assert js("promptFiles.entries.length")==count
+    assert js("""pinDeck.reader.notes.every(n=>{
+        const image=OrreryImageRegionNote.snapshot(n.imageRegionProof);
+        return image.owner===imageReadOwner()&&image.target.pasted.owner===pastedOwner();
+    })""")
+
+
+def test_failed_paste_save_survives_switch(cockpit):
+    js,wait,client=setup_paste(cockpit)
+    js("""window.originalPut=IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put=function(value,key){
+        if(Array.isArray(key)&&key[1]==='paste'){this.transaction.abort();return;}
+        return originalPut.call(this,value,key);
+      };void 0""")
+    annotate(js,wait,client)
+    wait("toastEl.textContent.includes('Draft not saved')")
+    switch_mail(js,wait,34)
+    assert js("!pinDeck.reader.hasReference&&!promptFiles.entries.length")
+    js("IDBObjectStore.prototype.put=originalPut;void 0")
+    switch_mail(js,wait,33)
+    assert js("pinDeck.reader.notes[0]?.comment==='Check contrast'&&promptFiles.entries[0]?.file instanceof File")
+    js("void sendPrompt({fromSendButton:true})")
+    wait("!pinDeck.pending&&!promptBusy")
+    assert js("delivered.length===1&&!promptFiles.entries.length&&!pinDeck.reader.hasReference")
+
+
+def test_paste_conflict_keeps_other_windows_revision(cockpit):
+    js,wait,client=setup_paste(cockpit)
+    annotate(js,wait,client)
+    js("""window.updateStored=change=>new Promise(resolve=>{
+      const req=indexedDB.open('orrery.desktop.pins.v1');
+      req.onsuccess=()=>{
+        const db=req.result,tx=db.transaction('drafts','readwrite'),store=tx.objectStore('drafts');
+        const key=pinIdentity(),get=store.get(key);
+        get.onsuccess=()=>{if(change)store.put({...get.result,revision:'other-window'},key)};
+        tx.oncomplete=()=>{db.close();resolve(get.result?.revision)};
+      };
+    });void 0""")
+    wait("updateStored(false).then(Boolean)")
+    js("updateStored(true)")
+    js("void sendPrompt({fromSendButton:true})")
+    wait("!pinDeck.pending&&toastEl.textContent.includes('another window')")
+    switch_mail(js,wait,34)
+    switch_mail(js,wait,33)
+    assert js("pinDeck.reader.hasReference&&promptFiles.entries.length===1&&!pinDeck.pending")
+    js("void sendPrompt({fromSendButton:true})")
+    wait("!pinDeck.pending")
+    assert js("updateStored(false)")=="other-window"
+    assert js("!delivered.length&&!__img.uploads.length")
+
+
+def test_paste_migration_rejects_changed_launch(cockpit):
+    js,wait,client=setup_paste(cockpit)
+    js("currentAgents[0].transcript_path='paste-record.jsonl'")
+    switch_mail(js,wait,None)
+    annotate(js,wait,client)
+    js("currentAgents[0].session_action_revision='different'")
+    switch_mail(js,wait,33)
+    assert js("!!pinWindow().draft&&!pinDeck.reader.hasReference&&!promptFiles.entries.length")
+    js("delete currentAgents[0].session_action_revision;pinDeck.refresh()")
+    wait("!pinWindow().draft&&pinDeck.reader.hasReference&&promptFiles.entries.length===1")
