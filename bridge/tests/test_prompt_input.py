@@ -221,6 +221,28 @@ def agy_navigation_snapshot(candidates, selected, *, draft='/log'):
     }
 
 
+@pytest.mark.parametrize('lower', [False, True])
+def test_agy_mcp_picker_hint_case(lower):
+    snapshot = agy_navigation_snapshot(['/mcp'], 0, draft='/mcp')
+    if lower:
+        snapshot['lines'][-2] = snapshot['lines'][-2].lower()
+    assert native_frame(snapshot).selected_command == '/mcp'
+    snapshot['lines'][-2] = snapshot['lines'][-2].replace(' · ', ' ')
+    assert not native_frame(snapshot).selected_command
+
+
+@pytest.mark.parametrize('title,keys,command', [
+    ('Antigravity CLI general commands shortcuts', '←/→ Switch View esc Close', '/help'),
+    ('Switch Model', '←/→ Effort enter Select esc Go Back', '/model'),
+    ('MCP Servers', 'enter Actions esc Exit', '/mcp'),
+])
+def test_agy_view_hint_case(title, keys, command):
+    hint = 'Keyboard: ↑/↓ Navigate ' + keys
+    for controls in (hint, hint.lower()):
+        assert submission._core._slash_view([title, controls, 'plan']) == ('agy', command)
+        assert submission._core._slash_view([title, controls.replace(':', ''), 'plan']) is None
+
+
 AGY_OPTIONS = ('/logout', '/catalog', '/changelog', '/log')
 AGY_START = agy_navigation_snapshot(AGY_OPTIONS, 0)
 AGY_SECOND = agy_navigation_snapshot(AGY_OPTIONS, 1)

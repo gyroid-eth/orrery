@@ -347,8 +347,8 @@ def queued_prompt(editor, above, tail, *, group=False):
         if len(rows) > 2 and rows[-2].startswith('└ Tip: '):
             rows.pop(-2)
         if (len(rows) > 1 and AGY_SPINNER.fullmatch(rows[-2])
-                and rows[-1].startswith('▸ ') and rows[-1].endswith(hint)
-                and (mode_footer or any(row.startswith(CLAUDE_QUEUE_HINT) for row in tail[1:]))):
+                and rows[-1].startswith('▸ ') and rows[-1][-len(hint):].casefold() == hint
+                and (mode_footer or any(row.casefold().startswith(CLAUDE_QUEUE_HINT.casefold()) for row in tail[1:]))):
             text = rows[-1][2:-len(hint)].rstrip()
             if group:
                 return (text,)
