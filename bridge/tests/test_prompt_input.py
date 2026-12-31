@@ -2383,10 +2383,10 @@ def test_steer_short_rows_require_real_newline(editor):
 
 
 @pytest.mark.parametrize('used_columns', [78, 79, 80])
-def test_hermes_steer_margin_needs_independent_wrap_proof(used_columns):
+@pytest.mark.parametrize('last', ['continue', 'x'])
+def test_hermes_steer_margin_needs_independent_wrap_proof(used_columns, last):
     prompt = '☤ ❯ '
     first = '/steer ' + 'a' * (used_columns - len(prompt) - len('/steer '))
-    last = 'continue'
     screen = steer_screen('hermes', draft=first)
     screen['lines'].insert(3, last)
     column = len(last)

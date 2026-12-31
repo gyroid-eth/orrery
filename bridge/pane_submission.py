@@ -989,7 +989,7 @@ class _CockpitParser(_core.ScreenParser):
                 # hard break. At the margin a TUI can paint either layout.
                 steer_draft_visible = bool(steer_wrap_rows) and all(
                     not left or
-                    _row_width(body[i]) + 1 + _row_width(right.split(' ', 1)[0]) < pane_width
+                    _row_width(plain[start + i]) + 1 + _row_width(right.split(' ', 1)[0]) < pane_width
                     for i, (left, right) in enumerate(zip(steer_wrap_rows, steer_wrap_rows[1:])))
         # The visible Codex turn clock also catches a restart with the same prompt.
         elapsed = None
