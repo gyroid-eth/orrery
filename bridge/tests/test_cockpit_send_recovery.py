@@ -186,6 +186,15 @@ def test_attachment_loss_retries_queue_only(steer):
     check_send_receipt('refused' if steer else 'accepted', attachment_loss=True, steer=steer)
 
 
+def test_promotion_requires_id_only_for_success():
+    run_node(functions('queueOutcome') + r"""
+    for(const state of ['unknown','drafted'])assert.equal(queueOutcome(state,undefined,'a'),'unknown');
+    assert.equal(queueOutcome('refused',undefined,'a'),'refused');
+    assert.equal(queueOutcome('accepted','a','a'),'accepted');
+    assert.equal(queueOutcome('accepted','b','a'),'unknown');
+    """)
+
+
 def test_remote_steer_only_queues_after_matching_pre_paste_refusal():
     run_node(functions('nativeQueueText', 'remoteQueueRequest', 'withReference', 'relayRemotePrompt',
                        constants=('NATIVE_QUEUE_PROGRAMS','queuedAfterSteer')) + r"""

@@ -483,23 +483,27 @@ def steer_draft_matches(view, text):
         return view.draft == text
     if '\r' in text:
         return False
-    remainder = text
-    for index, row in enumerate(view.steer_wrap_rows):
-        if index and remainder.startswith('\n'):
-            remainder = remainder[1:]
-        elif not row and index:
-            return False
-        if view.editor == 'hermes' and remainder.startswith(row.rstrip(' ') + '\n'):
-            # No right-edge padding was lost before an explicit newline.
-            row = row.rstrip(' ')
-        if not remainder.startswith(row):
-            # Word-wrapping editors can omit the separating space. Hermes
-            # wraps by terminal cell, and its rows retain that space below.
-            if not index or view.editor == 'hermes' or not remainder.startswith(' ' + row):
-                return False
-            remainder = remainder[1:]
-        remainder = remainder[len(row):]
-    return not remainder
+    return '\n'.join(view.steer_wrap_rows) == text
+
+
+def verified_wrap(view, lines, joined, cursor):
+    """Only tmux's joined capture can attest to a physical soft wrap."""
+    rows = view.steer_wrap_rows
+    start = cursor + 1 - len(rows)
+    if not view.has_output_generation or start < 0 or len(rows) < 2:
+        return view
+    width = int(view.key_state.split(':')[8])
+    screen = [_core.SGR.sub('', line) for line in lines]
+    # Do not guess missing separators, indentation or omitted cells.
+    if any(_row_width(line) != width for line in screen[start:cursor]):
+        return view
+    combined = ''.join(screen[start:cursor + 1])
+    if not rows[0] or not screen[start].endswith(rows[0]):
+        return view
+    if [line.rstrip(' ') for line in joined] != screen[:start] + [combined] + screen[cursor+1:]:
+        return view
+    wire = rows[0] + ''.join(screen[start + 1:cursor + 1])
+    return replace(view, steer_wrap_rows=(wire,), steer_draft_visible=True)
 
 
 def steer_draft_fits(view, text):
@@ -892,16 +896,6 @@ def _wrapped_steer_rows(editor, shown, body, column, prompt_width, pane_width):
     # capture-pane strips trailing spaces. Only the cursor row has
     # independent evidence for their exact width.
     rows[-1] += ' ' * padding
-    if editor == 'hermes':
-        # tmux strips right-edge spaces. If the first character on the
-        # next Hermes row could have fit here, spaces filled those cells.
-        for index, next_row in enumerate(rows[1:]):
-            if not next_row or not rows[index]:
-                continue
-            gap = pane_width - _row_width(rows[index]) - (0 if index else prompt_width)
-            next_width = 1 if next_row.startswith(' ') else _row_width(next_row[0])
-            if 0 < next_width <= gap:
-                rows[index] += ' ' * gap
     return tuple(rows)
 
 
@@ -991,7 +985,12 @@ class _CockpitParser(_core.ScreenParser):
             steer_editor = not blocked and (queue_frame or composer.compact_hermes)
             if start < cursor and (steer_editor or native_queue_ready) and not (composer.scrolled or composer.more_below or composer.dsh_clipped):
                 steer_wrap_rows = _wrapped_steer_rows(editor, shown, body, column, prompt_width, pane_width)
-                steer_draft_visible = bool(steer_wrap_rows)
+                # Only a short row with room for the next word proves a
+                # hard break. At the margin a TUI can paint either layout.
+                steer_draft_visible = bool(steer_wrap_rows) and all(
+                    not left or
+                    _row_width(body[i]) + 1 + _row_width(right.split(' ', 1)[0]) < pane_width
+                    for i, (left, right) in enumerate(zip(steer_wrap_rows, steer_wrap_rows[1:])))
         # The visible Codex turn clock also catches a restart with the same prompt.
         elapsed = None
         if steer and running and editor == 'codex':

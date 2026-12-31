@@ -2008,13 +2008,13 @@ class TmuxControlBridge:
         if (not prefix or not text.startswith(prefix) or not clipped and text.rstrip(' ') != tail
                 or any(row.startswith(prefix) for row in rows[:-1])):
             return
-        # A clipped prefix is not an identity. Only the very same tmux
-        # output generation witnessed on enqueue may stand in for it.
+        # Even a complete label could be recalled and requeued manually.
+        # Without a stable native item ID any pane output invalidates it.
         if len(self._queue_receipts) >= 64:
             self._queue_receipts.pop(next(iter(self._queue_receipts)))
         token = uuid.uuid4().hex
         self._queue_receipts[pane_id] = (token, time.monotonic() + 180,
-            self._queue_signature(view, process, self._incarnation, text), view.key_state if clipped else None,
+            self._queue_signature(view, process, self._incarnation, text), view.key_state,
             view.turn_seconds, time.monotonic())
         diagnostics['queueId'] = token
 
@@ -2022,7 +2022,7 @@ class TmuxControlBridge:
         stamp = self._queue_receipts.get(pane_id)
         return (stamp and stamp[0] == (diagnostics or {}).get('queueId')
                 and time.monotonic() < stamp[1] and stamp[2] == self._queue_signature(view, process, self._incarnation, text)
-                and (stamp[3] is None or stamp[3] == view.key_state)
+                and stamp[3] == view.key_state
                 and self._same_clock(stamp[4], view, stamp[5]))
 
     async def submit_prompt(self, pane_id: str, text: str, *, diagnostics=None,
@@ -2165,6 +2165,19 @@ class TmuxControlBridge:
             pending = None
             return result
 
+        turn_changed = False
+
+        def same_turn(view):
+            nonlocal turn_changed, last_seconds
+            if (view is None or not view.running or not initial_turn.running
+                    or view.turn_marker != initial_turn.turn_marker
+                    or not self._same_clock(initial_turn.turn_seconds, view, turn_observed)
+                    or last_seconds is not None and view.turn_seconds < last_seconds):
+                turn_changed = True
+            elif view.turn_seconds is not None:
+                last_seconds = view.turn_seconds
+            return not turn_changed
+
         async def begin_steer_effect(args, generation, view, draft, *, confirm=False):
             nonlocal steer_key_started
             conditional = view.editor == 'agy'
@@ -2184,7 +2197,7 @@ class TmuxControlBridge:
                 self._read_ready()
                 check_stream()
                 if (self._buffer or self._discard_block_line or self._current_block is not None
-                        or current_process != process
+                        or current_process != process or not same_turn(view)
                         or submission.steer_key(view, current_process, draft) != key):
                     raise TargetRefused('steer state changed')
                 revision = self._approval_generation(pane_id)
@@ -2233,6 +2246,15 @@ class TmuxControlBridge:
                     await asyncio.sleep(.025)
                     continue
                 view = submission.frame(meta.lines[0], screen.lines, pane_id, **steer_options)
+                if (view and (steer or mode == 'promote') and not view.steer_draft_visible
+                        and len(view.steer_wrap_rows) > 1 and view.has_output_generation):
+                    joined = await command(['capture-pane', '-J', '-p', '-t', pane_id], 262144)
+                    current = await command(metadata, observe=True)
+                    if not current.ok or current.overflow or current.lines != meta.lines:
+                        continue
+                    if joined.ok and not joined.overflow:
+                        view = submission.verified_wrap(view, screen.lines, joined.lines,
+                                                       int(meta.lines[0].split('\t')[4]))
                 if submission.needs_wrapped_editor(view, text):
                     view = await asyncio.to_thread(submission.confirm_wrapped_editor, view)
                 last_view = view
@@ -2286,7 +2308,7 @@ class TmuxControlBridge:
                         return None
                     await asyncio.sleep(submission.POLL)
                     current, revision = await capture_steer_effect()
-                    if (current is None or current.identity != view.identity or current.editor != view.editor
+                    if (not same_turn(current) or current.identity != view.identity or current.editor != view.editor
                             or current.foreground_command != view.foreground_command
                             or not current.has_output_generation or revision[1] != generation[1]
                             or redraw_state(current) != redraw_state(view)
@@ -2314,7 +2336,7 @@ class TmuxControlBridge:
                 while time.monotonic() < deadline:
                     async with authorized():
                         view, generation = await capture_steer_effect()
-                        if (generation[1] != layout or view is None or view.identity != before.identity
+                        if (not same_turn(view) or generation[1] != layout or view.identity != before.identity
                                 or view.editor != before.editor
                                 or not view.steer_editor or view.waiting or view.selected or view.redrawing
                                 or view.scrolled or view.draft_continues or view.dsh_clipped or view.paste_chars is not None
@@ -2331,7 +2353,7 @@ class TmuxControlBridge:
                             self._read_ready()
                             check_stream()
                             revision = self._approval_generation(pane_id)
-                            if (current_process != process or revision[1] != generation[1]
+                            if (not same_turn(view) or current_process != process or revision[1] != generation[1]
                                     or self._buffer or self._discard_block_line or self._current_block is not None):
                                 raise KeyNotSent('steer-draft-changed-before-clear')
                             if revision != generation:
@@ -2712,6 +2734,9 @@ class TmuxControlBridge:
             try:
                 async with authorized():
                     observed, observed_meta, _, _ = await capture_with_metadata()
+                if steer:
+                    initial_turn, turn_observed = observed, time.monotonic()
+                    last_seconds = observed.turn_seconds if observed else None
                 if normal_prompt and observed is not None:
                     first_command = observed.foreground_command
                     first_editor = observed.editor or next((editor for editor, commands in
@@ -2825,6 +2850,8 @@ class TmuxControlBridge:
                     if diagnostics is not None and before.native_queue_ready:
                         process = await asyncio.to_thread(submission.steer_process, before)
                 if steer:
+                    if before.running and not same_turn(before):
+                        return outcome('refused', 'steer-state-changed')
                     if '\n' in text and before.bracketed is not True:
                         return outcome('refused', 'paste-unavailable')
                     process = await foreground(before)
@@ -2871,7 +2898,7 @@ class TmuxControlBridge:
                             return outcome('refused', 'paste-unavailable')
                         if not current.allows_paste(text, operator=True):
                             return outcome('paste-unavailable' if multiline else 'refused', 'paste-unavailable')
-                        if steer and (current.editor != before.editor or current.foreground_command != before.foreground_command
+                        if steer and (not same_turn(current) or current.editor != before.editor or current.foreground_command != before.foreground_command
                                       or submission.steer_key(current, process, '') != key):
                             return outcome('refused', 'steer-state-changed')
                         if not current.empty or (claim is not None and not claim()):
@@ -2969,7 +2996,7 @@ class TmuxControlBridge:
                     choice = None
                     if steer:
                         if (view is None or view.identity != before.identity or view.editor != before.editor
-                                or not view.steer_editor or not view.running or view.selected):
+                                or not view.steer_editor or not same_turn(view) or view.selected):
                             return await refuse_steer('steer-state-changed')
                         if not (view.empty or submission.steer_draft_matches(view, text)):
                             # The new rows may already be visible while the
@@ -2987,7 +3014,7 @@ class TmuxControlBridge:
                             if previous == text:
                                 async with authorized():
                                     current, generation = await capture_steer_effect()
-                                    if (current is None or current.identity != before.identity
+                                    if (not same_turn(current) or current.identity != before.identity
                                             or current.editor != before.editor
                                             or current.foreground_command != before.foreground_command
                                             or submission.steer_key(current, process, text) != key):

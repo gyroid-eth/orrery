@@ -19231,7 +19231,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(status==='accepted'&&message.mode==='queue')queueAction=async mode=>{
           if(!reply.queueId||socket!==target.socket||!sameSteerTarget(target,captureComposerTarget(target.paneId)))return 'refused';
           const check=await requestComposerInput(target,{type:'submit-prompt',mode,data:text,queueId:reply.queueId,...(expanded?{steerVersion:2}:{})});
-          return check.queueId===reply.queueId?check.status:'refused';
+          return queueOutcome(check.status,check.queueId,reply.queueId);
         };
         if(status==='completion-mismatch'){
           status='refused';problem='Terminal selected a different slash command';
@@ -20304,6 +20304,10 @@ async function uploadRemoteAttachments(tab,entries,session,signal=undefined,curr
   for(const entry of entries)paths.push(await save(entry,fetch));
   return paths;
 }
+function queueOutcome(state,id,expected){
+  if(state==='refused')return 'refused';
+  return state==='accepted'&&expected&&id===expected?'accepted':'unknown';
+}
 function remoteQueueRequest(base,session,action,text,queueId){
   const {epoch,choice,revision}=session;
   const body=action==='capability'?{epoch,action}:{epoch,action,choice,revision,text,queueId};
@@ -20374,7 +20378,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previe
           if(queueSession.epoch!==active.epoch||queueSession.revision!==active.revision)return 'refused';
           const result=await remoteQueueRequest(base,queueSession,action,bodyText,payload?.queueId);
           if(!result.ok)return result.status>=500?'unknown':'refused';
-          const check=await result.json();return check.queueId===payload?.queueId?check.state:'refused';
+          const check=await result.json();return queueOutcome(check.state,check.queueId,payload.queueId);
         }catch(_){return 'unknown';}
       };
     }
