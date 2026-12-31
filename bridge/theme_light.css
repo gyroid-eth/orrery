@@ -102,13 +102,6 @@ html[data-color-theme="light"] .steer-fallback{
    panel and the page background are too close to read as two columns. */
 html[data-color-theme="light"] .settings-rail{background:color-mix(in srgb,var(--panel) 93%,rgb(var(--theme-ink-rgb)) 7%)}
 html[data-color-theme="light"] .settings-rail-item:hover{background:color-mix(in srgb,var(--panel) 86%,rgb(var(--theme-ink-rgb)) 14%)}
-html[data-color-theme="light"] #newAgentBtn{
-  border-color:transparent;color:var(--amber);background:transparent;
-}
-html[data-color-theme="light"] #newAgentBtn:hover,
-html[data-color-theme="light"] #newAgentBtn:focus-visible{
-  border-color:transparent;color:var(--amber);background:var(--rail-selection);
-}
 html[data-color-theme="light"] #newAgentBtn:focus-visible{outline:1px solid var(--theme-focus-ring);outline-offset:2px}
 html[data-color-theme="light"] .header-utility,
 html[data-color-theme="light"] .roster-select,
