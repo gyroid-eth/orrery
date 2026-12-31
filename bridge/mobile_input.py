@@ -559,13 +559,18 @@ class InputCoordinator:
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'},
                 'keys':{'choice','revision','key'},'interrupt':{'choice','revision'}}
         if operation == 'queue' and isinstance(payload, dict):
-            from pane_submission import QUEUE_MODES, plain_steer_text
+            from pane_submission import QUEUE_MODES, plain_steer_text, composed_steer_text
 
             action = payload.get('action')
+            validate = composed_steer_text if steer_capability == 2 else plain_steer_text
             if action == 'capability':
                 fields['queue'] = {'action'}
-            elif isinstance(action, str) and action in QUEUE_MODES and plain_steer_text(payload.get('text')):
+            elif isinstance(action, str) and action in QUEUE_MODES and validate(payload.get('text')):
                 fields['queue'] = {'action', 'choice', 'revision', 'text'}
+                if action != 'queue' and steer_capability == 2:
+                    if not _matches(EPOCH, payload.get('queueId')):
+                        raise InputRefused('input_request_invalid')
+                    fields['queue'].add('queueId')
         if operation=='session' and isinstance(payload,dict):
             from mobile_session import valid
             session_request={key:value for key,value in payload.items()
@@ -575,10 +580,11 @@ class InputCoordinator:
             fields['prepare'].add('question')
         steer = operation == 'prepare' and isinstance(payload, dict) and 'mode' in payload
         if steer:
-            from pane_submission import plain_steer_text
+            from pane_submission import plain_steer_text, composed_steer_text
+            validate = composed_steer_text if steer_capability == 2 else plain_steer_text
 
             if (not steer_capability or payload['mode'] != 'steer' or 'question' in payload
-                    or not plain_steer_text(payload.get('text'))):
+                    or not validate(payload.get('text'))):
                 raise InputRefused('input_request_invalid')
             fields['prepare'].add('mode')
         if operation=='targets' and isinstance(payload,dict) and ('mail_instance_id' in payload or 'mail_agent_id' in payload):
@@ -777,7 +783,7 @@ class InputCoordinator:
                                valid=valid, claim=claim,
                                deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
                 if operation == 'queue':
-                    diagnostics = {}
+                    diagnostics = {'queueId':payload.get('queueId')} if action != 'queue' else {}
                     write = row['bridge'].send_confirmed_input
                     if ink:write = self.ink_store.ink_writer(ink,descriptor['name'],write)
                     outcome = await write(row['pane_id'], payload['text'], mode=action,
@@ -785,6 +791,8 @@ class InputCoordinator:
                     if action == 'queue' and outcome == 'refused':
                         reason = diagnostics.get('reason')
                         return self._reply(state=outcome, error=reason if reason in QUEUE_REFUSALS else 'input_unavailable')
+                    if steer_capability == 2 and outcome == 'accepted' and diagnostics.get('queueId'):
+                        return self._reply(state=outcome,queueId=diagnostics['queueId'])
                     return self._reply(state=outcome)
                 outcome=await row['bridge'].send_confirmed_interrupt(row['pane_id'], **options)
             finally:self.busy.discard(busy)
@@ -952,7 +960,7 @@ class InputCoordinator:
                     row['proof']=proof;row['expires']=self.clock()+30
                     return value
                 finally:self.previews.discard(preview_key)
-            validate_text(payload['text'], allow_newline=not steer and (
+            validate_text(payload['text'], allow_newline=(
                 'question' not in payload or (row.get('question') or {}).get('harness') == 'claude'))
             answer=None
             if steer and (row.get('question') is not None or row.get('question_refresh') is not None):
@@ -1005,6 +1013,7 @@ class InputCoordinator:
                 descriptor=descriptor,text=payload['text'],state='prepared',expires=now+30,cancelled=False,finished=now)
             if steer:
                 pending['mode'] = 'steer'
+                pending['expanded'] = steer_capability == 2
             if answer is not None:
                 pending['question']=answer
             self.intents[intent]=pending
@@ -1015,7 +1024,8 @@ class InputCoordinator:
             return dict(self._public(pending),confirmation=confirmation,expires_in=30,text=payload['text'])
         intent=payload['intent'];row=self.intents.get(intent) if _matches(REVISION,intent) else None
         if row is None or row['scope']!=scope:raise InputRefused('input_intent_unavailable')
-        if row.get('mode') == 'steer' and not steer_capability:
+        if row.get('mode') == 'steer' and (not steer_capability or (
+                operation == 'commit' and row.get('expanded') and steer_capability != 2)):
             raise InputRefused('input_intent_unavailable')
         if operation=='cancel':
             row['cancelled']=True
@@ -1099,6 +1109,8 @@ class InputCoordinator:
             reason=None if outcome=='accepted' else diagnostics.get('reason') or 'terminal-unavailable'
             if mode=='steer' and outcome=='refused' and reason=='steer-unavailable' and diagnostics.get('detail')=='turn-ended':
                 reason='steer-turn-ended'
+            if mode=='steer' and outcome=='refused' and diagnostics.get('detail')=='agy-reopen':
+                reason='steer-reopen'
         except InputRefused as error:
             outcome='unknown' if claimed else 'refused'
             reason=str(error)
@@ -1180,8 +1192,9 @@ def install_routes(app,coordinator):
         if managed_send and (operation!='session' or managed_send!=['1']):
             return reply({'error':'input_request_denied'},403)
         steer_capability = request.headers.getall('X-ORRERY-Mobile-Steer', [])
-        if steer_capability and (operation not in {'capability','prepare','commit','status','cancel'}
-                                 or steer_capability != ['1']):
+        if steer_capability and not (
+                steer_capability == ['1'] and operation in {'capability','prepare','commit','status','cancel'}
+                or steer_capability == ['2'] and operation in {'prepare','commit','queue'}):
             return reply({'error':'input_request_denied'},403)
         viewport_capability=request.headers.getall('X-ORRERY-Mobile-Viewport',[])
         if viewport_capability and (operation!='capability' or viewport_capability!=['1']):
@@ -1204,7 +1217,7 @@ def install_routes(app,coordinator):
             if session_resume:options['session_resume_capability']=True
             if session_speed:options['session_speed_capability']=True
             if managed_send:options['managed_send']=True
-            if steer_capability:options['steer_capability']=True
+            if steer_capability:options['steer_capability']=2 if steer_capability==['2'] else True
             if viewport_capability:options['viewport_capability']=True
             if instance_identity_capability:options['instance_identity_capability']=True
             tickets=request.headers.getall('X-ORRERY-Ink-Ticket', [])

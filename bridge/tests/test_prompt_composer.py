@@ -1266,14 +1266,14 @@ def test_steer_one_shot_sends_once_and_leaves_button_and_enter_on_normal_send(co
     js("promptSendOptions.click();promptSendCurrent.click()")
     assert js("!promptBusy&&promptInput.value===''&&promptSendOptions.hasAttribute('data-current-turn')")
     assert js("packets.filter(p=>p.inputAck).length") == 0
-    js(r"""promptInput.value=' \tCheck timeout first \n';
+    js(r"""promptInput.value='  Check timeout first \n\n  資料';
       promptInput.dispatchEvent(new Event('input'));
       promptSendBtn.click();""")
     wait("!promptBusy&&packets.some(packet=>packet.type==='steer-prompt')")
     assert js("""Object.keys(packets.find(packet=>packet.type==='steer-prompt')).sort()""") == [
-        'data', 'incarnation', 'inkTicket', 'inputAck', 'paneId', 'session', 'type',
+        'data', 'incarnation', 'inkTicket', 'inputAck', 'paneId', 'session', 'steerVersion', 'type',
     ]
-    assert js("packets.find(packet=>packet.type==='steer-prompt').data") == 'Check timeout first'
+    assert js("packets.find(packet=>packet.type==='steer-prompt').data") == '  Check timeout first \n\n  資料'
     assert js("toastEl.textContent.includes('Terminal accepted')")
     assert js("promptInput.value") == ''
     js("""promptInput.value=' Follow up normally ';promptInput.dispatchEvent(new Event('input'));promptSendBtn.click()""")
@@ -1303,7 +1303,7 @@ def test_only_the_latest_proved_queue_receipt_can_promote(cockpit):
         const same=queuedText===packet.data;
         if(packet.mode==='promote'&&same)queuedText='';
         const status=['queue-status','promote'].includes(packet.mode)&&!same?'refused':'accepted';
-        queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status}));
+        queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status,queueId:'a'.repeat(32)}));
         return true;
       };""")
     button = '.conversation-queue-promote:not([hidden])'
@@ -1389,14 +1389,13 @@ def test_steer_toggle_survives_temporary_draft_blocks_and_resets_on_target_chang
     js(r"""applyComposerSendBehavior('mode-toggle');
       promptInput.value='Check the timeout';promptInput.dispatchEvent(new Event('input'));
       promptSendOptions.click();promptSendCurrent.click();
-      promptInput.value='Check the\ntimeout';promptInput.dispatchEvent(new Event('input'));""")
+      promptInput.value='!timeout';promptInput.dispatchEvent(new Event('input'));""")
     assert js("promptSendOptions.hasAttribute('data-current-turn')&&promptSendBtn.disabled")
-    assert 'Multiline drafts' in js('promptSendOptions.dataset.tip')
+    assert 'Commands and quotes' in js('promptSendOptions.dataset.tip')
     js("""promptInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
       promptInput.value='Check the timeout';promptInput.dispatchEvent(new Event('input'));
       promptFiles.add([new File(['Fixture data'],'notes.txt')]);""")
-    assert js("promptSendOptions.hasAttribute('data-current-turn')&&promptSendBtn.disabled")
-    assert 'Attachments require Queue' in js('promptSendOptions.dataset.tip')
+    wait("!promptFiles.pending&&promptSendOptions.hasAttribute('data-current-turn')&&!promptSendBtn.disabled")
     assert js('packets.filter(p=>p.inputAck).length') == 0
 
     js("promptFiles.clear();promptSendBtn.click()")
@@ -1415,7 +1414,7 @@ def test_steer_toggle_survives_temporary_draft_blocks_and_resets_on_target_chang
     ]
 
 
-def test_steer_toggle_can_switch_to_queue_without_editing_blocked_draft(cockpit):
+def test_steer_toggle_can_switch_to_queue_without_editing_expanded_draft(cockpit):
     js, wait, _ = steer_terminal(cockpit)
     js.route_uploads()
     js(r"""applyComposerSendBehavior('mode-toggle');
@@ -1430,11 +1429,10 @@ def test_steer_toggle_can_switch_to_queue_without_editing_blocked_draft(cockpit)
         uploads.push(JSON.parse(options.body));
         return Promise.resolve(Response.json({path:'./.orrery-input-files/'+'a'.repeat(32)+'.txt'}));
       };""")
-    assert js("promptSendOptions.hasAttribute('data-current-turn')&&promptSendBtn.disabled")
-    assert 'Attachments require Queue' in js('promptSendOptions.dataset.tip')
+    wait("!promptFiles.pending&&promptSendOptions.hasAttribute('data-current-turn')&&!promptSendBtn.disabled")
     js('promptSendOptions.click()')
-    assert js("!promptSendMenu.hidden&&!promptSendQueue.disabled&&promptSendCurrent.disabled")
-    assert js('document.activeElement===promptSendQueue')
+    assert js("!promptSendMenu.hidden&&!promptSendQueue.disabled&&!promptSendCurrent.disabled")
+    assert js('document.activeElement===promptSendCurrent')
     js('promptSendQueue.click()')
     assert js("promptSendMenu.hidden&&!promptSendOptions.hasAttribute('data-current-turn')&&!promptSendBtn.disabled")
     assert js('packets.filter(p=>p.inputAck).length') == 0
@@ -1444,7 +1442,7 @@ def test_steer_toggle_can_switch_to_queue_without_editing_blocked_draft(cockpit)
     js('promptSendBtn.click()')
     wait("!promptBusy&&packets.some(p=>p.type==='submit-prompt')")
     assert js('uploads.map(({label,data})=>[label,atob(data)])') == [['notes.txt', 'Fixture data']]
-    assert js('packets.filter(p=>p.inputAck).map(p=>[p.type,p.data])') == [
+    assert js("packets.filter(p=>p.inputAck&&p.mode!=='queue-status').map(p=>[p.type,p.data])") == [
         ['submit-prompt', 'Check the timeout\nRead the attachment\n\n./.orrery-input-files/' + 'a' * 32 + '.txt'],
     ]
 
@@ -1487,7 +1485,7 @@ def test_antigravity_steer_defers_proof_to_host(cockpit, status):
       promptSendOptions.click();promptSendCurrent.click();""")
     wait("!promptBusy&&packets.some(p=>p.type==='steer-prompt')")
     assert js("packets.filter(p=>p.inputAck).map(p=>[p.type,p.data])") == [
-        ['steer-prompt', 'Investigate the guard'],
+        ['steer-prompt', ' Investigate the guard '],
     ]
     if status == 'refused':
         assert js("promptInput.value===' Investigate the guard '&&!promptSteerFallback.hidden")
@@ -1497,12 +1495,29 @@ def test_antigravity_steer_defers_proof_to_host(cockpit, status):
         assert js("promptInput.value===''&&promptRefusal.hidden")
 
 
+def test_old_agy_launch_explains_steer_without_requeue(cockpit):
+    js, wait, _ = steer_terminal(cockpit)
+    js("""currentAgents[0].program='antigravity-cli';
+      document.dispatchEvent(new Event('oc:agents'));
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.inputAck)queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,
+          id:packet.inputAck,status:'refused',reason:'steer-unavailable',detail:'agy-reopen'}));
+        return true;
+      };
+      promptInput.value='Check again';promptInput.dispatchEvent(new Event('input'));
+      promptSendOptions.click();promptSendCurrent.click();""")
+    wait("!promptBusy&&!promptSteerFallback.hidden")
+    assert js("promptSteerFallbackMsg.textContent.includes('Reopen this agent to enable Steer.')")
+    assert js("promptInput.value==='Check again'&&packets.filter(p=>p.inputAck).length===1")
+
+
 def test_steer_options_explain_blocked_drafts_and_keep_normal_send(cockpit):
     js, wait, _ = steer_terminal(cockpit)
     for draft, reason in [
         ('  /status ', 'Commands and quotes'), ('!pwd', 'Commands and quotes'),
         ('$workflow', 'Commands and quotes'), ('> Quote', 'Commands and quotes'),
-        ('Two\nlines', 'Multiline drafts'), ('Two\u2028lines', 'Multiline drafts'),
+        ('Two\u2028lines', 'control or invisible formatting'),
         ('Format\u202e mark', 'control or invisible formatting'), ('あ' * 1366, '4,096 bytes'),
     ]:
         js(f"promptInput.value={json.dumps(draft)};promptInput.dispatchEvent(new Event('input'))")
@@ -1515,29 +1530,38 @@ def test_steer_options_explain_blocked_drafts_and_keep_normal_send(cockpit):
     assert_steer_blocked(js, 'single recipient')
 
 
-def test_steer_options_explain_attachments_and_reference_reply(cockpit):
+@pytest.mark.parametrize('draft', ['', 'Look\n\n  here'])
+def test_steer_attachments_and_refusal(cockpit, draft):
+    js, wait, _ = steer_terminal(cockpit)
+    js.route_uploads()
+    js("""const baseFetch=fetch;
+      window.fetch=(url,options)=>url==='/telemetry/prompt-attachment'?
+        Promise.resolve(Response.json({path:'./.orrery-input-files/'+'a'.repeat(32)+'.txt'})):baseFetch(url,options);
+      window.send=p=>{
+        packets.push(p);
+        if(p.inputAck)queueMicrotask(()=>handle({type:'input-ack',paneId:p.paneId,id:p.inputAck,
+          status:'refused',reason:'steer-unavailable',detail:'turn-ended'}));
+        return true;
+      };
+      promptFiles.add([new File(['Fixture data'],'notes.txt')]);""")
+    js(f"promptInput.value={json.dumps(draft)};promptInput.dispatchEvent(new Event('input'))")
+    wait("!promptFiles.pending&&!promptSendBtn.disabled")
+    js("promptSendOptions.click();promptSendCurrent.click()")
+    wait("!promptBusy&&packets.some(p=>p.inputAck)")
+    assert js("packets.filter(p=>p.inputAck).map(p=>[p.type,p.data,p.steerVersion])") == [
+        ['steer-prompt', (draft+'\n\n' if draft else '')+'./.orrery-input-files/'+'a'*32+'.txt', 2]]
+    assert js('promptFiles.entries.length') == 1
+    assert js('promptInput.value') == draft
+
+
+def test_steer_reference_reply(cockpit):
     js, wait, _ = steer_terminal(cockpit)
     wait('readerReply!==null')
-    js("""promptInput.value='Look at this';promptInput.dispatchEvent(new Event('input'));
-      promptSendOptions.click();""")
-    assert js('!promptSendMenu.hidden')
-    js("promptFiles.add([new File(['Fixture data'],'notes.txt')])")
-    assert js('promptSendMenu.hidden&&!promptSendBtn.disabled')
-    assert js('document.activeElement===promptSendOptions')
-    assert_steer_blocked(js, 'Attachments require Queue')
-    js("""promptSendOptions.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}))""")
-    wait("OrreryTooltip.element().textContent.includes('Attachments require Queue')")
-    js('promptFiles.clear()')
-    assert js("promptSendOptions.ariaDisabled==='false'")
-    wait("OrreryTooltip.element().textContent==='Send options'")
-
     assert js("""readerReply.add({agent:'ReviewFixture',role:'user',eventId:'old',
       text:'Earlier message',isCurrent:()=>true})""")
-    wait("promptSendOptions.ariaDisabled==='true'")
-    assert_steer_blocked(js, 'Reference Reply requires Queue')
-    assert js('!promptSendBtn.disabled')
-    js('readerReply.clear()')
-    wait("promptSendOptions.ariaDisabled==='false'")
+    js("promptInput.value='Look';promptInput.dispatchEvent(new Event('input'));promptSendOptions.click();promptSendCurrent.click()")
+    wait("!promptBusy&&packets.some(p=>p.type==='steer-prompt')")
+    assert 'Earlier message' in js("packets.find(p=>p.type==='steer-prompt').data")
 
 
 @pytest.mark.parametrize('program', ['codex', 'dsh', 'antigravity-cli', 'claude', 'hermes'])
@@ -1578,13 +1602,13 @@ def test_steer_queue_refusal_keeps_draft_and_stops(cockpit, reason, attempts, pr
           status:'refused',reason:p.type==='steer-prompt'?failure:'editor-not-empty',detail:'editor-missing'}));
         return true;
       };
-      promptInput.value='  Preserve this draft  ';promptInput.dispatchEvent(new Event('input'));
+      promptInput.value='Preserve this draft';promptInput.dispatchEvent(new Event('input'));
       promptSendOptions.click();promptSendCurrent.click();""")
     wait('!promptBusy')
     if program == 'hermes':
         attempts = 1
     assert js("packets.filter(p=>p.inputAck).length") == attempts
-    assert js("promptInput.value") == '  Preserve this draft  '
+    assert js("promptInput.value") == 'Preserve this draft'
     if attempts == 2:
         assert js("!promptRefusal.hidden&&promptSteerFallback.hidden")
 
@@ -1605,7 +1629,7 @@ def test_ended_turn_sends_normally_once(cockpit, program):
         }));
         return true;
       };
-      promptInput.value=' Investigate the guard ';promptInput.dispatchEvent(new Event('input'));
+      promptInput.value='Investigate the guard';promptInput.dispatchEvent(new Event('input'));
       promptSendOptions.click();promptSendCurrent.click();""")
     wait("packets.some(packet=>packet.type==='steer-prompt')")
     assert js("promptSendOptions.hasAttribute('data-pending') && promptSendBtn.disabled")

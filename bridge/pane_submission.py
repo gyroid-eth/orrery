@@ -267,6 +267,9 @@ class Frame(_core.FrameProperties):
     agy_steer_state: str = ''
     native_queue_ready: bool = False
     queued_prompt: str | None = None
+    queue_rows: tuple[str, ...] = ()
+    turn_marker: str = ""
+    turn_seconds: int | None = None
     steer_wrap_rows: tuple[str, ...] = ()
     # Rows of a scrolled Antigravity draft: those hidden above and those shown.
     draft_rows: int | None = None
@@ -280,13 +283,30 @@ def plain_steer_text(text):
             and len(text.encode('utf-8')) <= 4096)
 
 
-def _codex_queued_prompt(above):
+def composed_steer_text(text):
+    """The final wire prompt, never a shell command or a sequence of keys."""
+    return (isinstance(text, str) and bool(text.strip())
+            and not text.lstrip().startswith(('/', '!', '$', '>'))
+            and not any(ch != '\n' and category(ch) in {'Cc', 'Cf', 'Cs', 'Zl', 'Zp'} for ch in text)
+            and len(text.encode('utf-8')) <= 4096)
+
+
+def _codex_queued_prompt(above, *, group=False):
     header = '• Queued follow-up inputs'
     item = '  ↳ '
     hints = ('    ⇧← edit last queued message', '    shift+← edit last queued message')
     rows = [row.rstrip(' ') for row in above]
     while rows and (not rows[-1] or BORDER.fullmatch(rows[-1])):
         rows.pop()
+    # After Enter, Codex can show the promoted item in a second group
+    # below the remaining queue. Never count it as another queued input.
+    delivered = '• Messages to be submitted after next tool call (press esc to interrupt and send immediately)'
+    if group and delivered in rows:
+        split = rows.index(delivered)
+        if split + 1 < len(rows) and all(r.startswith(item) for r in rows[split+1:]):
+            rows = rows[:split]
+            while rows and not rows[-1]:
+                rows.pop()
     if not rows or rows[-1] not in hints or header not in rows:
         return None
     start = len(rows) - 1 - rows[::-1].index(header)
@@ -297,6 +317,14 @@ def _codex_queued_prompt(above):
         return None
     if any(not row.startswith((item, '    ')) for row in entries):
         return None
+    if group:
+        result = []
+        for row in entries:
+            if row.startswith(item):
+                result.append(row[len(item):])
+            else:
+                result[-1] += '\n' + row[4:]
+        return tuple(result)
     last = entries[-1]
     text = last[len(item):]
     if entries.count(last) == 1 and not text.endswith(('…', '...')):
@@ -304,10 +332,10 @@ def _codex_queued_prompt(above):
     return None
 
 
-def queued_prompt(editor, above, tail):
+def queued_prompt(editor, above, tail, *, group=False):
     """Return a fully visible native queue tail with an unambiguous key."""
     if editor == 'codex':
-        return _codex_queued_prompt(above)
+        return _codex_queued_prompt(above, group=group)
     rows = [row.strip() for row in above if row.strip()]
     if editor == 'agy':
         hint = ' (alt+m to send immediately)'
@@ -322,6 +350,8 @@ def queued_prompt(editor, above, tail):
                 and rows[-1].startswith('▸ ') and rows[-1].endswith(hint)
                 and (mode_footer or any(row.startswith(CLAUDE_QUEUE_HINT) for row in tail[1:]))):
             text = rows[-1][2:-len(hint)].rstrip()
+            if group:
+                return (text,)
             if not text.endswith(('…', '...')):
                 return text
         return None
@@ -333,14 +363,16 @@ def queued_prompt(editor, above, tail):
     if header not in rows:
         return None
     start = len(rows) - 1 - rows[::-1].index(header)
-    group = []
+    items = []
     for index in range(start + 1, len(rows)):
         if rows[index].startswith('↳ '):
-            group.append(rows[index])
+            items.append(rows[index])
             continue
         if rows[index] == hint or ' '.join(rows[index:index + 2]) == hint:
-            if group and group.count(group[-1]) == 1:
-                text = group[-1][2:]
+            if len(items) == 1:
+                text = items[-1][2:]
+                if group:
+                    return (text,)
                 if not text.endswith(('…', '...')):
                     return text
         break
@@ -449,18 +481,29 @@ def steer_draft_matches(view, text):
         return False
     if not view.steer_wrap_rows:
         return view.draft == text
-    if '\n' in text or '\r' in text:
+    if '\r' in text:
         return False
-    remainder = text
-    for index, row in enumerate(view.steer_wrap_rows):
-        if not remainder.startswith(row):
-            # Word-wrapping editors can omit the separating space. Hermes
-            # wraps by terminal cell, and its rows retain that space below.
-            if not index or view.editor == 'hermes' or not remainder.startswith(' ' + row):
-                return False
-            remainder = remainder[1:]
-        remainder = remainder[len(row):]
-    return not remainder
+    return '\n'.join(view.steer_wrap_rows) == text
+
+
+def verified_wrap(view, lines, joined, cursor):
+    """Only tmux's joined capture can attest to a physical soft wrap."""
+    rows = view.steer_wrap_rows
+    start = cursor + 1 - len(rows)
+    if not view.has_output_generation or start < 0 or len(rows) < 2:
+        return view
+    width = int(view.key_state.split(':')[8])
+    screen = [_core.SGR.sub('', line) for line in lines]
+    # Do not guess missing separators, indentation or omitted cells.
+    if any(_row_width(line) != width for line in screen[start:cursor]):
+        return view
+    combined = ''.join(screen[start:cursor + 1])
+    if not rows[0] or not screen[start].endswith(rows[0]):
+        return view
+    if [line.rstrip(' ') for line in joined] != screen[:start] + [combined] + screen[cursor+1:]:
+        return view
+    wire = rows[0] + ''.join(screen[start + 1:cursor + 1])
+    return replace(view, steer_wrap_rows=(wire,), steer_draft_visible=True)
 
 
 def steer_draft_fits(view, text):
@@ -476,7 +519,8 @@ def steer_draft_fits(view, text):
         visible_rows = min(visible_rows, 4)
     if view.editor == 'hermes':
         visible_rows = min(visible_rows, HERMES_EDITOR_ROWS)
-    return _row_width(text) <= columns * visible_rows
+    return columns > 0 and sum(max(1, (_row_width(line) + columns - 1) // columns)
+                               for line in text.split('\n')) <= visible_rows
 
 
 def steer_unavailable(view, process, draft):
@@ -487,6 +531,8 @@ def steer_unavailable(view, process, draft):
         return 'editor-hidden'
     if view.editor == 'agy' and AGY_STEER_UNSUPPORTED.fullmatch(view.agy_steer_state):
         return 'agy-version'
+    if view.editor == 'agy' and view.agy_steer_state == 'v1:reopen':
+        return 'agy-reopen'
     if not view.running:
         return 'turn-ended'
     if (view.waiting or view.selected or view.redrawing or view.scrolled
@@ -498,7 +544,7 @@ def steer_unavailable(view, process, draft):
         return 'shell-mode'
     if view.mcp_preparing:
         return 'mcp-preparing'
-    if view.bracketed is False:
+    if view.bracketed is False or '\n' in draft and view.bracketed is not True:
         return 'paste-mode'
     if not view.steer_draft_visible:
         return 'draft-present' if view.draft != draft else 'draft-hidden'
@@ -838,22 +884,18 @@ def _claude_running(lines, plain, start, tail, *, pasted_draft, pane_width):
 
 
 def _wrapped_steer_rows(editor, shown, body, column, prompt_width, pane_width):
-    if not shown or column != _row_width(body[-1]):
-        return ()
     # Continuation indentation belongs to the editor, not the draft. Hermes
     # instead uses the full row after the first line of the prompt.
     indent = ' ' * (prompt_width if editor == 'dsh' else 0 if editor == 'hermes' else 2)
-    if any(not row.startswith(indent) or not row[len(indent):].strip() for row in body[1:]):
+    if any(row and not row.startswith(indent) for row in body[1:]):
         return ()
-    rows = [shown, *(row[len(indent):].rstrip() for row in body[1:])]
-    if editor == 'hermes':
-        # tmux strips right-edge spaces. If the first character on the
-        # next Hermes row could have fit here, spaces filled those cells.
-        for index, next_row in enumerate(rows[1:]):
-            gap = pane_width - _row_width(rows[index]) - (0 if index else prompt_width)
-            next_width = 1 if next_row.startswith(' ') else _row_width(next_row[0])
-            if 0 < next_width <= gap:
-                rows[index] += ' ' * gap
+    rows = [shown, *(row[len(indent):] for row in body[1:])]
+    padding = column - len(indent) - _row_width(rows[-1])
+    if padding < 0 or padding > pane_width:
+        return ()
+    # capture-pane strips trailing spaces. Only the cursor row has
+    # independent evidence for their exact width.
+    rows[-1] += ' ' * padding
     return tuple(rows)
 
 
@@ -907,6 +949,7 @@ class _CockpitParser(_core.ScreenParser):
         steer_editor = steer_draft_visible = native_queue_ready = False
         steer_wrap_rows = ()
         pending_prompt = None
+        pending_rows = ()
         if steer and editor:
             chrome = '\n'.join([*above, *tail])
             blocked = (self.steer_question_blocked is None or self.steer_question_blocked(chrome) is not False
@@ -919,6 +962,7 @@ class _CockpitParser(_core.ScreenParser):
             native_queue_ready = editor in QUEUE_PROMOTE_KEYS and not blocked and queue_frame
             if native_queue_ready:
                 pending_prompt = queued_prompt(editor, activity, tail)
+                pending_rows = queued_prompt(editor, activity, tail, group=True) or ()
             if editor == 'codex':
                 blocked = blocked or any('queued follow-up inputs' in row.lower() for row in [*activity, *tail])
             if editor == 'agy':
@@ -927,18 +971,40 @@ class _CockpitParser(_core.ScreenParser):
             # not accept a paste summary or clipped text.
             shown = body[0] if editor == 'dsh' else first
             prompt_width = _row_width(prefix + glyph) + 1
-            expected_caret = (_row_width(match.string[:match.start(3)] + draft) if draft
-                              else prompt_width)
-            steer_draft_visible = cursor == start and column == expected_caret and (not draft or shown == draft)
+            # The ordinary parser strips draft whitespace and consumes the
+            # prompt separator greedily. Keep indentation on the wire path.
+            if draft:
+                shown = ' ' * max(0, match.start(3) - match.end(2) - 1) + shown
+            expected_caret = prompt_width + (_row_width(shown) if draft else 0)
+            if draft and cursor == start and expected_caret < column <= pane_width:
+                shown += ' ' * (column - expected_caret)
+                expected_caret = column
+            steer_draft_visible = cursor == start and column == expected_caret
+            if steer_draft_visible and draft and shown != draft:
+                steer_wrap_rows = (shown,)
             steer_editor = not blocked and (queue_frame or composer.compact_hermes)
-            if start < cursor and steer_editor and not (composer.scrolled or composer.more_below or composer.dsh_clipped):
+            if start < cursor and (steer_editor or native_queue_ready) and not (composer.scrolled or composer.more_below or composer.dsh_clipped):
                 steer_wrap_rows = _wrapped_steer_rows(editor, shown, body, column, prompt_width, pane_width)
-                steer_draft_visible = bool(steer_wrap_rows)
+                # Only a short row with room for the next word proves a
+                # hard break. At the margin a TUI can paint either layout.
+                steer_draft_visible = bool(steer_wrap_rows) and all(
+                    not left or
+                    _row_width(plain[start + i]) + 1 + _row_width(right.split(' ', 1)[0]) < pane_width
+                    for i, (left, right) in enumerate(zip(steer_wrap_rows, steer_wrap_rows[1:])))
+        # The visible Codex turn clock also catches a restart with the same prompt.
+        elapsed = None
+        if steer and running and editor == 'codex':
+            clock = next((r for r in reversed(activity) if CODEX_WORKING.fullmatch(r.rstrip())), '')
+            if clock:
+                elapsed = sum(int(n) * {'h':3600, 'm':60, 's':1}[unit]
+                              for n, unit in re.findall(r'(\d+)([hms])', clock.rsplit('(', 1)[1]))
         # agy counts hidden rows separately from the visible rows through the caret.
         draft_rows = int(composer.scroll_marker[1]) + len(body) if composer.scroll_marker else None
         return dict(running=running, bash_mode=glyph == '!', steer_editor=bool(steer_editor),
                     agy_queued_spinner=editor == 'agy' and _agy_queued_spinner(plain, start) is not None,
                     steer_draft_visible=steer_draft_visible, native_queue_ready=bool(native_queue_ready),
+                    queue_rows=pending_rows, turn_seconds=elapsed, turn_marker=next((r for r in reversed(plain[:start])
+                        if r.startswith(('› ', '❯ ', '> '))), ''),
                     queued_prompt=pending_prompt, steer_wrap_rows=steer_wrap_rows, draft_rows=draft_rows)
 
 
@@ -1001,7 +1067,7 @@ def _codex_running(rows, lines, *, steer=False):
         return _core.codex_status_running(rows, lines)
     # A proved queue separates the clock from the editor. Direct Steer
     # remains blocked by the queue header in frame_fields.
-    if _codex_queued_prompt(rows):
+    if _codex_queued_prompt(rows, group=True):
         start = max(i for i, row in enumerate(rows) if row.rstrip(' ') == '• Queued follow-up inputs')
         rows, lines = rows[:start], lines[:start]
     rows = [(row.rstrip(), line) for row, line in zip(rows, lines)

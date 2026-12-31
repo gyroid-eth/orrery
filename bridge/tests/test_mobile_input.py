@@ -1769,7 +1769,7 @@ def test_newline_is_allowed_only_for_body_text():
             mobile.validate_text(text, allow_newline=True)
 
 
-def test_prepare_allows_newline_for_a_body_but_not_for_steer(tmp_path):
+def test_multiline_steer_requires_expanded_capability(tmp_path):
     import importlib
     import contextlib
     import asyncio
@@ -1819,6 +1819,16 @@ def test_prepare_allows_newline_for_a_body_but_not_for_steer(tmp_path):
         commit = dict(scope, intent=prepared['intent'], confirmation=prepared['confirmation'])
         assert (await coordinator.request('commit', commit))['state'] == 'accepted'
         assert sent == [('%3', 'one\ntwo')]
+        wire = '確認\n\n  @file '
+        with pytest.raises(mobile.InputRefused):
+            await coordinator.request('prepare', dict(args, text=wire, mode='steer'), steer_capability=True)
+        review = await coordinator.request('prepare', dict(args, text=wire, mode='steer'), steer_capability=2)
+        assert review['mode'] == 'steer' and review['text'] == wire
+        commit = dict(scope, intent=review['intent'], confirmation=review['confirmation'])
+        with pytest.raises(mobile.InputRefused):
+            await coordinator.request('commit', commit, steer_capability=True)
+        assert (await coordinator.request('commit', commit, steer_capability=2))['state'] == 'accepted'
+        assert sent[-1] == ('%3', wire)
         coordinator.close()
 
     asyncio.run(scenario())
