@@ -24,6 +24,8 @@ mod backend_sidecar;
 mod sticker_link;
 #[cfg(target_os = "macos")]
 mod sticker_reply;
+#[cfg(target_os="macos")]
+mod sticker_voice;
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 mod sticker_model;
 #[cfg(windows)]

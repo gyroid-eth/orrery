@@ -429,6 +429,7 @@ final class StickerStack: NSObject {
                       y:header.frame.minY,width:92,height:42)
     }
     private func toggleFold() {
+        if let selected, models[selected]?.reply?.mayLeave() == false { return }
         if unfolded != nil && StickerMask.shared.blocked { return }
         guard !finished, !cards.values.contains(where:{ $0.attachedSheet != nil }) else { return }
         stopTransition()
@@ -459,6 +460,7 @@ final class StickerStack: NSObject {
     }
 
     func scroll(_ delta:Int) {
+        if let selected, models[selected]?.reply?.mayLeave() == false { return }
         guard unfolded == nil, lifted == nil, delta < 0 ? first > 0 : first + visibleIDs.count < ordered.count else { return }
         anchored = false
         first += delta
@@ -493,7 +495,7 @@ final class StickerStack: NSObject {
             guard let panel = cards[item.id] else { continue }
             let fits = cursor-3-panel.frame.height >= visible.minY
             if index < first || (!fits && !visibleIDs.isEmpty) {
-                if panel.isVisible && item.id != lifted { panel.orderOut(nil) }
+                if panel.isVisible && item.id != lifted { models[item.id]?.reply?.cancelVoice(); panel.orderOut(nil) }
                 if index >= first { cursor = visible.minY }
                 continue
             }
@@ -676,6 +678,7 @@ final class StickerStack: NSObject {
     }
 
     private func toggle(_ id: String) {
+        if let selected, models[selected]?.reply?.mayLeave() == false { return }
         guard let model = models[id], cards[id] != nil else { return }
         stopTransition()
         let old = selected
@@ -790,7 +793,7 @@ final class StickerStack: NSObject {
         report?(["status":readerAvailable ? "reader_requested" : "reader_unavailable","id":item.id])
     }
     @objc private func dismiss(_ sender:NSButton) {
-        if let id = sender.identifier?.rawValue { removeCard(id) }
+        if let id = sender.identifier?.rawValue, models[id]?.reply?.mayLeave() != false { removeCard(id) }
     }
     private func record(_ channel:StickerReplies, _ field:WritableKeyPath<PendingStickers.Entry,String?>, _ value:String) {
         guard channel.peerRequest == nil, let store else { return }
@@ -918,6 +921,7 @@ final class StickerStack: NSObject {
     }
 
     private func removeCard(_ id:String, accepted:Bool = false, remote:Bool = false) {
+        models[id]?.reply?.cancelVoice()
         let sync = items.first { $0.id == id }?.sync
         let receipt = remote ? nil : sync.map {
             PendingStickers.Receipt(action:accepted ? "reply" : "dismiss",sync:$0,operation:UUID().uuidString.lowercased())
@@ -1019,6 +1023,7 @@ final class StickerStack: NSObject {
     func finish(_ reason:String) {
         guard !finished else { return }
         finished = true
+        for model in models.values { model.reply?.cancelVoice() }
         watchSynced()
         stopTransition(settle:false)
         NotificationCenter.default.removeObserver(self)

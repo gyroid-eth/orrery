@@ -10,12 +10,12 @@ for arch in arm64 x86_64; do
   xcrun swiftc -O -target "${arch}-apple-macosx11.0" Launcher.swift -o "$scratch/launcher-$arch"
   xcrun swiftc -O -target "${arch}-apple-macosx11.0" \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __sticker_mask -Xlinker ../../bridge/demo_mask.js \
-    Annotation.swift Overlay.swift StickerMask.swift StickerCard.swift StickerReply.swift StickerInbox.swift Stickers.swift main.swift -o "$scratch/$arch"
+    Annotation.swift Overlay.swift StickerMask.swift StickerCard.swift StickerDictation.swift StickerReply.swift StickerInbox.swift Stickers.swift main.swift -o "$scratch/$arch"
 done
 xcrun lipo -create "$scratch/arm64" "$scratch/x86_64" -output "$scratch/orrery-annotate"
 mv -f "$scratch/orrery-annotate" "$helper/Contents/MacOS/"
 cp Info.plist "$helper/Contents/"
-codesign --force --sign - "$helper"
+codesign --force --sign "${ANNOTATIONS_SIGN_IDENTITY:--}" --entitlements Entitlements.plist "$helper"
 xcrun lipo -create "$scratch"/launcher-* -output "$scratch/orrery-annotate"
 codesign --force --sign - "$scratch/orrery-annotate"
 mv -f "$scratch/orrery-annotate" target/bundle/

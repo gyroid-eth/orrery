@@ -1,5 +1,8 @@
 use std::{io, process::Command, sync::mpsc, thread};
 
+#[cfg(target_os="macos")]
+pub(super) static OWNED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub(super) fn spawn(mut command: Command) -> io::Result<u32> {
     let (started, result) = mpsc::channel();
     // Start the waiter before spawning so thread creation cannot strand a child.
@@ -8,10 +11,14 @@ pub(super) fn spawn(mut command: Command) -> io::Result<u32> {
         .spawn(move || match command.spawn() {
             Ok(mut child) => {
                 let pid = child.id();
+                #[cfg(target_os="macos")]
+                OWNED.store(pid, std::sync::atomic::Ordering::Release);
                 let _ = started.send(Ok(pid));
                 if let Err(error) = child.wait() {
                     eprintln!("ORRERY backend sidecar: could not reap pid {pid}: {error}");
                 }
+                #[cfg(target_os="macos")]
+                let _ = OWNED.compare_exchange(pid,0,std::sync::atomic::Ordering::AcqRel,std::sync::atomic::Ordering::Acquire);
             }
             Err(error) => {
                 let _ = started.send(Err(error));

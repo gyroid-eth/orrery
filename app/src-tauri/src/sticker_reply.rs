@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tauri::{AppHandle, Listener, Manager};
 
-fn from_editor(socket: &UnixStream, editor: &Path) -> bool {
+pub(super) fn from_editor(socket: &UnixStream, editor: &Path) -> bool {
     let mut pid: libc::pid_t = 0;
     let mut size = std::mem::size_of_val(&pid) as libc::socklen_t;
     let mut buf = [0u8; 4096];
@@ -233,7 +233,11 @@ fn handle(app: &AppHandle, mut stream: UnixStream) -> Option<()> {
     };
     app.unlisten(listener);
     waiting().remove(&ack);
-    let written = stream.write_all(result?.as_bytes());
+    let result = result?;
+    if serde_json::from_str::<Value>(&result).is_ok_and(|v| v["status"] == "ready" && v["pin"].is_string()) {
+        super::sticker_voice::remember_editor(&stream);
+    }
+    let written = stream.write_all(result.as_bytes());
     if let Some((ref tag, ref action, started)) = sync_trace {
         trace_sync(
             tag,
@@ -252,6 +256,7 @@ pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {
         .and_then(Path::parent)
         .ok_or_else(|| io::Error::other("missing app Contents directory"))?
         .join("Helpers/Annotations.app/Contents/MacOS/orrery-annotate");
+    let _ = super::sticker_voice::start(app,dir,editor.clone());
     let path = super::sticker_link::socket_path(dir, "reply")?;
     let socket = UnixListener::bind(&path)?;
     let handle_app = app.clone();

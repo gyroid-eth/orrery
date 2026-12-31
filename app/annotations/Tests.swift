@@ -14,6 +14,12 @@ private func reject<T>(_ message: String, _ operation: () throws -> T) throws {
 struct Tests {
     static func main() {
         do {
+            var pcm = StickerPCM()
+            for _ in 0..<319 { try check(pcm.append(0) == nil,"partial packet") }
+            try check(pcm.append(0) == [UInt8](repeating:0,count:641),"silent packet")
+            _ = pcm.append(1)
+            let tail = pcm.tail()
+            try check(tail?.count == 641 && tail?.prefix(3) == [1,255,127] && pcm.tail() == nil,"voice tail once")
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
             // --recheck runs only this test, which orders no window on screen.

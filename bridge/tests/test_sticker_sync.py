@@ -476,6 +476,7 @@ def test_windows_failed_dismiss_keeps_card_without_a_connection():
     subprocess.run(["node", "-e", code + r"""
 const assert=require('node:assert/strict');
 const state={items:[{id:'card'}]},runtime={},errors=[];
+const voice=null; // The extracted dismiss handler runs without active dictation.
 const getRuntime=()=>runtime;
 const setFileUnavailable=(id,message)=>errors.push([id,message]);
 let attempts=0;

@@ -108,6 +108,7 @@
     <div id="sticker-root" class="sticker-stage"></div>
 
     <script src="../../bridge/demo_mask.js"></script>
+    <script src="dictation.js"></script>
     <script src="stickers.js"></script>
     <script>
       (function () {
@@ -509,6 +510,58 @@
           assert(S.getSnapshot().folded === false && el('.sticker-card[data-id="peer1"]').hidden === false && el('.sticker-card[data-id="peer1"] .sticker-name').textContent === 'SampleCurie@inst-2', 'applyDemo off restores unfolded card and sender');
           S.onEvent = ev => dragEvents.push(ev);
           const first = { id: 'q1', agent: 'SampleAlpha', text: 'First?', replyReady: true };
+          const transport = window.stickerDictation;
+          let finishVoice, cancelled = false;
+          window.stickerDictation = (status, done) => {
+            finishVoice = done;
+            status('Recording', true);
+            return { stop: () => status('Transcribing…', false), cancel: () => { cancelled = true; done(''); } };
+          };
+          S.render({ oneList:true, demo:{active:false}, items:[first], selected:'q1' });
+          const field = el('.sticker-card textarea');
+          field.value = 'ab';
+          field.dispatchEvent(new Event('input'));
+          field.setSelectionRange(1,2);
+          const mic = el('.sticker-mic');
+          mic.click();
+          assert(field.readOnly && el('.sticker-send-btn').disabled, 'dictation locks sending');
+          mic.click();
+          finishVoice('', '音');
+          finishVoice('', 'duplicate');
+          assert(!field.readOnly && field.value === 'a音b' && !dragEvents.some(e => e.type === 'reply' && e.id === 'q1'), 'voice inserts once without sending or replacing selection');
+          mic.click();
+          S.applyDemo({active:true, blocked:true});
+          finishVoice('', 'late');
+          assert(cancelled && !document.body.innerText.includes('late'), 'Demo cancels recording');
+          S.applyDemo({active:false});
+          assert(el('.sticker-card textarea').value === 'a音b', 'late voice discarded');
+          for (const relay of [false,true]) {
+            const item = relay ? {...first, forwardedFrom:'SamplePeer@host', verifiedPeer:true} : {...first};
+            item.id = relay ? 'relayVoice' : 'localVoice';
+            S.render({oneList:true, demo:{active:false}, items:[item], selected:item.id});
+            const reader = el(relay ? '.sticker-relay-btn' : '.sticker-reader-icon-btn');
+            const editor = el('.sticker-card textarea'), microphone = el('.sticker-mic');
+            const openCount = () => dragEvents.filter(e=>e.type==='open_reader').length;
+            const prior = openCount();
+            cancelled = false;
+            reader.click();
+            microphone.click();
+            S.setReaderAvailable(true,item.id);
+            assert(editor.isConnected && editor.readOnly && !cancelled &&
+              reader.getAttribute('aria-label') === (relay?'Relay Reader':'Open Reader'), 'late Reader response keeps recording '+relay);
+            reader.click();
+            S.setReaderAvailable(false,item.id);
+            assert(editor.readOnly && !cancelled && reader.getAttribute('aria-label') ===
+              (relay?'Relay offline':'Reader offline'), 'Reader offline during recording '+relay);
+            microphone.click();
+            reader.click();
+            S.setReaderAvailable(true,item.id);
+            assert(editor.isConnected && editor.readOnly && !cancelled && openCount()===prior+3,
+              'Reader during recognition '+relay);
+            finishVoice('', 'voice');
+            assert(editor.value==='voice' && !editor.readOnly, 'recognition still inserts once '+relay);
+          }
+          window.stickerDictation = transport;
           S.render({ oneList: true, items: [first], selected: 'q1' });
           const draft = el('.sticker-card textarea');
           draft.value = 'keep me';
