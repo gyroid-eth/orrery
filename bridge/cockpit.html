@@ -2447,6 +2447,46 @@
   .telemetry-physics-param-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
   .telemetry-physics-param-label{color:var(--ink-dim);font-size:11.5px;letter-spacing:.008em}
   .telemetry-physics-param .settings-range{height:15px}
+/* The switcher shares the model list's edges and leaves the launch form alone. */
+#spawnOverlay.spawn-switching #spawnModelSheet:has(#switchPermissions .sw-fold[aria-expanded=true]) .spawn-sheet-in,
+#spawnOverlay.spawn-switching #spawnModelSheet:has(#switchPermissions.ready:not([hidden])) .spawn-sheet-in{height:auto}
+#spawnOverlay.spawn-switching #spawnModelSheet:has(#switchReview:not([hidden])) .spawn-sheet-in{height:auto}
+#spawnOverlay.spawn-switching #spawnModelSheet:has(#switchPermissions:not([hidden])) .spawn-model-scroll{min-height:74px}
+#switchPermissions{--switch-edge:12px;--switch-ease:cubic-bezier(.18,.82,.24,1);margin-top:8px;border-top:1px solid var(--hair);font:13px/1.4 var(--rail-sans);flex:none;color:var(--ink)}
+#switchPermissions button{border:none;background:none;color:inherit;font:inherit;cursor:pointer;min-height:32px;border-radius:7px;padding:0 var(--switch-edge)}
+#switchPermissions button:not(:disabled):hover{background:rgba(160,150,135,.1)}
+#switchPermissions button:disabled{cursor:default;color:var(--ink-dim)}
+#switchPermissions button:focus-visible,#switchReview button:focus-visible{outline:1px solid var(--amber);outline-offset:-2px}
+#switchPermissions svg{width:16px;height:16px;flex:none;color:var(--ink-dim);stroke:currentColor;fill:none;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.55}
+#switchPermissions :is(.sw-fold,.sw-row){width:100%;display:flex;align-items:center;gap:10px}
+#switchPermissions .sw-fold{gap:17px;height:34px}
+#switchPermissions .sw-fold[aria-expanded=true] svg:not(:last-child){visibility:hidden}
+#switchPermissions .sw-fold[aria-expanded=true]{height:22px;min-height:22px}
+#switchPermissions svg:last-child{width:13px;margin-left:auto;transition:transform 180ms var(--switch-ease)}
+#switchPermissions .sw-fold[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+#switchPermissions .sw-row svg:last-child{margin-left:0;transform:rotate(-90deg)}
+#switchPermissions .sw-row[aria-expanded=true] svg:last-child{transform:none}
+#switchPermissions .sw-row span{margin-left:auto;color:var(--ink-dim)}
+#switchPermissions .sw-row.changed:after{content:"";order:1;width:5px;height:5px;border-radius:50%;background:var(--amber)}
+#switchPermissions .sw-row :is(span,svg:last-child){order:2}
+#switchPermissions .sw-clip{display:grid;grid-template-rows:0fr;transition:grid-template-rows 140ms ease-in}
+#switchPermissions .sw-clip.open{grid-template-rows:1fr;transition:grid-template-rows 220ms var(--switch-ease)}
+#switchPermissions .sw-clip>div{min-height:0;overflow:hidden}
+#switchPermissions .sw-entry{opacity:0;transform:translateY(-4px);transition:opacity 100ms ease-in,transform 120ms ease-in}
+#switchPermissions .open .sw-entry{opacity:1;transform:none;transition:opacity 150ms var(--switch-ease) var(--lag),transform 185ms var(--switch-ease) var(--lag)}
+#switchPermissions .sw-options{display:flex;flex-wrap:wrap;justify-content:space-between;padding:0 8px 4px 33px;color:var(--ink-dim)}
+#switchPermissions .sw-options button{padding-inline:5px;font-size:12px;overflow-wrap:anywhere}
+#switchPermissions :is(svg.active,.changed span,button[aria-pressed=true]){color:var(--amber)}
+#switchPermissions p,#switchReview p{margin:3px var(--switch-edge) 8px;color:var(--ink-dim);font-size:12px;overflow-wrap:anywhere}
+#switchReview{--switch-edge:12px;flex:none;font:13px/1.5 var(--rail-sans);overflow-wrap:anywhere}
+#switchReview strong{display:block;font-size:17px;margin:8px var(--switch-edge)}
+#switchReview .sw-pair{display:flex;align-items:baseline;gap:10px;margin:14px var(--switch-edge) 2px}
+#switchReview .sw-pair span{margin-left:auto;color:var(--ink-dim)}
+#switchReview .sw-pair b{color:var(--amber);font-weight:500}
+#switchReview footer{display:flex;justify-content:flex-end;gap:12px;margin-top:14px}
+#spawnModelSheet .spawn-sheet-in:has(#switchReview:not([hidden]))>:not(#switchReview){display:none!important}
+@media(prefers-reduced-motion:reduce){#switchPermissions *{transition:none!important}}
+
 </style>
 <link rel="stylesheet" href="theme_light.css">
 <link rel="stylesheet" href="button_language.css">
@@ -3326,6 +3366,8 @@
           <label><input type="radio" name="policy" value="danger-full-access">Full access</label>
         </fieldset>
         <div id="effortRow" hidden><div id="effortChoices"></div></div>
+        <div id="switchPermissions" hidden></div>
+        <div id="switchReview" hidden></div>
         <div id="spawnSwitchFoot" hidden><span></span><button type="button" class="oc-btn oc-btn--primary oc-btn--m oc-btn--auto oc-btn--text" id="spawnSwitchUse" disabled>Use</button></div>
       </div>
     </section>
@@ -9215,6 +9257,7 @@ function paintPaneHeading(heading,session,status,active=false){
 /* The roster row of an agent that can continue on another model, here or on another machine. */
 function switchableAgent(session){
   const remote=remoteTabs.get(session),agent=remote?remote.agent:currentAgentNamed(session);
+  if(!remote&&agent?.running===false&&['gone','retired'].includes(agent.category)&&agent.reconfigure_v1?.enabled===true&&agent.history_session_id)return agent;
   return agent?.running===true&&(remote?!remote.machineOffline:agent.history_session_id)?agent:null;
 }
 for(const type of ['click','keydown','pointerdown'])document.querySelector('.screen').addEventListener(type,event=>{
@@ -11310,11 +11353,13 @@ document.addEventListener('keydown',event=>{
 window.addEventListener('resize',()=>{if(detailAnchor)positionAgentDetail(detailAnchor);});
 rosterEl.addEventListener('scroll',()=>{if(detailAnchor)positionAgentDetail(detailAnchor);},{passive:true});
 
+let switchSupported=false;
 function loadPermissionApi(refresh=false){
   if(!refresh&&performance.now()-permissionApiCheckedAt<30000)return Promise.resolve(permissionApi);
   permissionApiRequest??=fetch('/api/version',{cache:'no-store'})
     .then(response=>response.ok?response.json():null)
     .then(version=>{
+      switchSupported=version?.api>=86&&(version.runtime_mode===undefined||version.runtime_mode==='legacy')&&version.reconfigure_v1===true;
       if(!Number.isInteger(version?.api))return null;
       const api=version.runtime_mode&&version.runtime_mode!=='legacy'?0:version.api;
       updateDesktopNotifyGeneration(api>=desktopNotifyMinApi?version.desktop_notify_generation:null);
@@ -11436,7 +11481,9 @@ permissionConfirm.addEventListener('keydown',event=>event.stopPropagation());
 for(const type of ['click','keydown'])agentDetail.addEventListener(type,event=>{
   const name=detailAnchor?.dataset.agent;
   if(!event.target.closest('[data-switch]')||!name||type==='keydown'&&!['Enter',' '].includes(event.key))return;
-  event.preventDefault();jumpToAgent(name);
+  event.preventDefault();
+  if(switchableAgent(name)?.running===false){hideAgentDetail(detailAnchor,true);openModelSwitch(name,promptInput);return;}
+  jumpToAgent(name);
   setTimeout(()=>openModelSwitch(name,[...document.querySelectorAll('.pane-model')].find(chip=>chip.getClientRects().length&&
     (chip.closest('.split-cell')?.dataset.session||name)===name)||promptInput));
 });
@@ -11649,7 +11696,7 @@ async function changeAgentPermission(original,key,value,sameValue=false,confirme
   const {name}=original;
   const browserMode=key==='browser_use'&&typeof value==='string';
   if(permissionChangeBusy||bulkActionBusy||pendingAgentAction(name))return;
-  if(key!=='permissions'&&key!=='approval_mode'&&!sameValue){
+  if(key!=='permissions'&&key!=='approval_mode'&&key!=='reconfigure'&&!sameValue){
     const setting=agentPermissionSetting(original,key,permissionApi);
     if(value===(browserMode?setting.mode:setting.value))return;
   }
@@ -11671,9 +11718,7 @@ async function changeAgentPermission(original,key,value,sameValue=false,confirme
     if(!displayed||!samePermissionConversation(displayed,original)||displayed.running!==original.running){
       throw new Error('The agent changed. Choose permissions again');
     }
-    const fields=['history_session_id','harness_kind','parent_state','project_key','permission_managed_launch',
-      'created','running','category','program','session_action_revision','computer_use','browser_use','browser_mode','permission_batch','approval_mode'];
-    const expected=Object.fromEntries(fields.filter(field=>original[field]!==undefined).map(field=>[field,original[field]]));
+    const expected=permissionExpected(original);
     const newPersonal=!sameValue&&(browserMode&&value==='personal'||key==='permissions'&&value?.browser_mode==='personal');
     let personal_browser;
     if(api>=72&&newPersonal){
@@ -17529,12 +17574,189 @@ function switchChoice(){
   return {family:selFamily,label:model.display_name||model.id,value:Object.fromEntries(['provider','harness','model','effort','url_index']
     .filter(key=>payload[key]!==undefined).map(key=>[key,payload[key]]))};
 }
+const swPanel=document.getElementById('switchPermissions'),swReview=document.getElementById('switchReview');
+const swFields={
+  access:['Access','M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5Z'],
+  browser_mode:['Browser','M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M2 12h20M12 2c-6 4-6 16 0 20 6-4 6-16 0-20Z'],
+  computer_use:['Screen','M3 4h18v13H3ZM12 17v3m-5 0h10']
+};
+function swLabel(value){
+  if(value==='normal'&&spawnSwitch.original.harness_kind==='dsh')return 'Workspace';
+  return ({normal:'Standard','auto-review':'Auto review',full:'Full access',off:'Off',view:'View',
+    control:'Control',temporary:'Temporary',personal:'Personal',ego:'Ego',public:'Public',login:'Login'})[value]
+    ||OrreryDemo.mask(String(value||'—'));
+}
+function swText(parent,tag,text){
+  const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
+}
+function swButton(parent,label,action){
+  const button=swText(parent,'button',label);button.type='button';button.onclick=action;return button;
+}
+function swPlan(){
+  const s=spawnSwitch,a=s.original,choice=switchChoice(),cap=a.reconfigure_v1;
+  const sameRoute=choice&&!s.remote&&choice.family===switchAgentFamily(a)&&choice.value.url_index==null
+    &&SpawnPicker.harnessKey(selHarness)===SpawnPicker.harnessKey(a.harness_kind||a.program);
+  const reason=s.remote?'Permissions need approval on the other PC.':
+    !s.supported?'Update ORRERY on this computer first.':
+    cap?.enabled!==true?cap?.reason||'Cannot verify the original launch.':
+    a.running&&a.act_state!=='wait'?'Wait for the current turn to finish.':
+    !sameRoute?'This model cannot reopen the full conversation.':'';
+  const changes={...s.changes};
+  if(choice&&choice.value.model!==s.model)changes.model=choice.value.model;
+  if(choice?.value.effort&&choice.value.effort!==s.effort)changes.effort=choice.value.effort;
+  const controls=cap?.controls||{};
+  const expands=Object.keys(swFields).some(key=>{
+    if(!(key in changes))return false;
+    if(key==='browser_mode')return changes[key]!=='off';
+    const ranks=key==='access'?['normal','auto-review','full']:['off','view','control'];
+    return ranks.indexOf(changes[key])>ranks.indexOf(controls[key]?.value);
+  });
+  return {choice,sameRoute,changes,controls,reason,expands};
+}
+function swToggle(button,clip,open){
+  button.setAttribute('aria-expanded',String(open));clip.classList.toggle('open',open);clip.inert=!open;
+}
+function swPick(key,value){
+  const s=spawnSwitch,c=s.changes;
+  if(s.busy)return;
+  const resetEgo=c.browser_mode==='ego';
+  if(key==='browser_mode'){
+    delete c.browser_auth;delete c.browser_profile;delete c.personal_browser;
+    if(value==='personal'&&spawnManagedBrowser()?.id)c.personal_browser=spawnManagedBrowser().id;
+    if(value==='ego'){
+      const catalog=spawnEgoCatalog();
+      if(catalog.public_profile?.id){c.browser_auth='public';c.browser_profile=catalog.public_profile.id;}
+    }
+  }
+  if(value===s.original.reconfigure_v1.controls[key].value&&(value!=='ego'||resetEgo)){
+    delete c[key];
+    if(key==='browser_mode'){delete c.personal_browser;delete c.browser_auth;delete c.browser_profile;}
+  }else c[key]=value;
+  if(value!=='ego')s.selected=null;
+  paintSwitchChoice();
+  swPanel.querySelector('[data-control="'+key+'"]')?.focus();
+}
+function swEgo(box,c){
+  const catalog=spawnEgoCatalog(),profiles=spawnLoginProfiles(catalog);
+  function option(text,auth,id){
+    const button=swButton(box,text,()=>{c.browser_auth=auth;c.browser_profile=id;paintSwitchChoice();});
+    button.setAttribute('aria-pressed',String(c.browser_auth===auth&&c.browser_profile===id));
+  }
+  if(catalog.public_profile?.id)option('Public','public',catalog.public_profile.id);
+  if(profiles.length)option('Login','login',profiles.length===1?profiles[0].id:'');
+  if(c.browser_auth==='login'&&profiles.length>1){
+    box=swText(box.parentNode,'div','');box.className='sw-options';
+    for(const profile of profiles)option(OrreryDemo.mask(profile.name||profile.id),'login',profile.id);
+  }
+  const notice=egoChoiceNotice(catalog,c.browser_auth,c.browser_profile);
+  if(notice)swText(box.parentNode,'p',notice);
+}
+function paintSwitchPermissions(foot){
+  const s=spawnSwitch;if(!s)return;
+  const {choice,sameRoute,controls,reason,changes,expands}=swPlan(),use=foot.lastElementChild;
+  const legacy=reason&&s.original.running&&!Object.keys(s.changes).length;
+  use.textContent=legacy?'Use':expands?'Review changes':s.original.running?'Restart once':'Resume';
+  const unchanged=s.supported&&sameRoute&&!Object.keys(changes).length;
+  use.disabled=s.busy||!choice||unchanged||(!legacy&&!!reason)
+    ||(changes.browser_mode==='ego'&&!changes.browser_profile);
+  swPanel.hidden=false;swPanel.classList.toggle('ready',!!s.supported);swPanel.replaceChildren();
+  const fold=swButton(swPanel,'',()=>{s.open=!s.open;swToggle(fold,clip,s.open);});
+  fold.className='sw-fold';
+  const clip=swText(swPanel,'div','');clip.className='sw-clip';swToggle(fold,clip,s.open);
+  const rows=swText(clip,'div',''),labels=[];
+  function icon(key,active=false){
+    const path=swFields[key]?.[1]||'M6 9l6 6 6-6';
+    return '<svg aria-hidden="true" viewBox="0 0 24 24" class="'+(active?'active':'')+'"><path d="'+path+'"/></svg>';
+  }
+  for(const [key,[name]] of Object.entries(swFields)){
+    const control=controls[key],value=changes[key]??control?.value;
+    const title=name+': '+swLabel(value);
+    labels.push(title);
+    fold.insertAdjacentHTML('beforeend',icon(key,value&&!['normal','off'].includes(value)));
+    fold.lastElementChild.setAttribute('aria-label',title);
+    const entry=swText(rows,'div','');entry.className='sw-entry';entry.style.setProperty('--lag',(labels.length-1)*24+'ms');
+    const row=swButton(entry,'',()=>{
+      s.selected=s.selected===key?null:key;
+      for(const item of rows.querySelectorAll('.sw-row'))swToggle(item,item.nextElementSibling,item.dataset.control===s.selected);
+    });
+    row.className='sw-row'+(key in changes?' changed':'');row.dataset.control=key;
+    row.innerHTML=icon(key)+name+'<span></span>'+icon();
+    row.querySelector('span').textContent=swLabel(value);
+    row.disabled=!!reason||control?.can_change!==true;
+    const sub=swText(entry,'div','');sub.className='sw-clip';swToggle(row,sub,!row.disabled&&s.selected===key);
+    if(row.disabled){
+      if(!reason)swText(entry,'p',OrreryDemo.mask(control?.change_reason||'Unavailable on this PC.'));
+      continue;
+    }
+    const inner=swText(sub,'div',''),box=swText(inner,'div','');box.className='sw-options';
+    for(const option of control.options){
+      const b=swButton(box,swLabel(option),()=>swPick(key,option));
+      b.setAttribute('aria-pressed',String(value===option));
+      if(control.unavailable?.[option]){b.disabled=true;b.title=OrreryDemo.mask(control.unavailable[option]);}
+    }
+    if(key==='browser_mode'&&changes.browser_mode==='ego')swEgo(inner,s.changes);
+  }
+  fold.insertAdjacentHTML('beforeend',icon());
+  fold.title='Permissions · '+labels.join(' · ');fold.setAttribute('aria-label',fold.title);
+  if(reason)swText(rows,'p',OrreryDemo.mask(reason));
+}
+new ResizeObserver(()=>{
+  if(spawnSwitch&&spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnOpenChip);
+}).observe(swPanel.parentNode);
+function swBack(){
+  swReview.hidden=true;swReview.replaceChildren();
+  if(spawnSwitch){spawnSwitch.busy=false;paintSwitchChoice();document.getElementById('spawnSwitchUse').focus();}
+}
+swReview.addEventListener('keydown',event=>{
+  event.stopPropagation();
+  if(event.key==='Enter'||event.key==='Escape')event.preventDefault();
+  if(event.key==='Escape')swBack();
+});
+async function checkSwitch(s,plan){
+  s.busy=true;document.getElementById('spawnSwitchUse').disabled=true;
+  const a=s.original,changes=plan.changes;
+  try{
+    const checked=await postBulkAgentAction('session-action',{session:a.name,action:'reconfigure',api:86,
+      expected:permissionExpected(a),value:{check_only:true,reconfigure:changes}});
+    if(spawnSwitch!==s)return;
+    if(swPlan().reason||JSON.stringify(swPlan().changes)!==JSON.stringify(changes)||!checked.review||!Array.isArray(checked.expands))
+      throw new Error('Check the changes again.');
+    function apply(){
+      if(spawnSwitch!==s)return;
+      closeSpawnModal();
+      void changeAgentPermission(a,'reconfigure',{check_only:false,reconfigure:changes,review:checked.review});
+    }
+    if(!plan.expands&&!checked.expands.length){apply();return;}
+    swReview.hidden=false;
+    swText(swReview,'strong','Review changes');
+    swText(swReview,'p',OrreryDemo.mask(a.name+' · '+peerLocalMachineName('This computer')));
+    for(const [key,v] of Object.entries(changes)){
+      const line=swText(swReview,'div',swFields[key]?.[0]||({browser_auth:'Sign-in',browser_profile:'Profile',
+        personal_browser:'Browser app',model:'Model',effort:'Effort'})[key]);line.className='sw-pair';
+      swText(line,'span',swLabel(checked.before[key]??plan.controls[key]?.value??s[key]));
+      swText(line,'b',swLabel(checked.after[key]??v));
+    }
+    swText(swReview,'p',a.running?'Restarts once. No active turn will be interrupted.':'Resumes this stopped conversation.');
+    const footer=swText(swReview,'footer','');
+    const cancel=swButton(footer,'Cancel',swBack);cancel.className='oc-btn oc-btn--m oc-btn--auto';
+    swButton(footer,a.running?'Restart once':'Resume',apply).className='oc-btn oc-btn--primary oc-btn--m oc-btn--auto';
+    cancel.focus();
+  }catch(error){
+    if(spawnSwitch===s){swBack();showToast(OrreryDemo.mask(error.message),true);}
+  }
+}
+function permissionExpected(original){
+  const fields=['history_session_id','harness_kind','parent_state','project_key','permission_managed_launch',
+    'created','running','category','program','session_action_revision','computer_use','browser_use','browser_mode','permission_batch','approval_mode'];
+  return Object.fromEntries(fields.filter(field=>original[field]!==undefined).map(field=>[field,original[field]]));
+}
 function paintSwitchChoice(){
   const usage=usageData?.providers.find(p=>p.provider==={gemini:'antigravity',deepseek:'dsh'}[selFamily]||p.provider===selFamily);
   const left=!spawnRemoteMode()&&usage&&usageBinding(usage),foot=document.getElementById('spawnSwitchFoot');
   foot.firstElementChild.textContent=left?Math.round(left.remaining_percent)+'% left'
     +(usagePrevious(left,usage.status==='stale')?' · Prev':''):'';
   foot.lastElementChild.disabled=!switchChoice();
+  paintSwitchPermissions(foot);
 }
 function switchAgentFamily(agent){
   if(rosterIsLocal(agent))return 'local';
@@ -17549,10 +17771,14 @@ function openModelSwitch(session,chip){
   if(!agent||spawnOverlay.classList.contains('on'))return;
   if(modelSwitch.busy(session)){showToast('Take back the waiting message, or let the switch finish, before choosing again',true);return;}
   const remote=remoteTabs.get(session);
-  spawnSwitch={session,remote:Boolean(remote),model:agent.model_id,effort:agent.effort,harness:SpawnPicker.harnessKey(agent.harness_kind||agent.program),family:remote?'':switchAgentFamily(agent)};
+  spawnSwitch={session,original:structuredClone(agent),changes:{},open:false,remote:Boolean(remote),model:agent.model_id,effort:agent.effort,harness:SpawnPicker.harnessKey(agent.harness_kind||agent.program),family:remote?'':switchAgentFamily(agent)};
   openSpawnModal({restoreFocus:promptInput});
   spawnOverlay.classList.add('spawn-switching');spawnOverlay.setAttribute('aria-label','Switch model');
   document.getElementById('spawnSwitchFoot').hidden=false;
+  const owner=spawnSwitch;
+  loadPermissionApi(true).then(api=>{
+    if(spawnSwitch===owner){owner.supported=api>=86&&switchSupported;paintSwitchChoice();}
+  });
   if(remote)chooseSpawnMachine(remote.machine);
   toggleSpawnSheet(spawnModelSheet,chip,providerTabs);
   if(!remote)moveSpawnMarker(providerTabs,spawnProviderMarker);
@@ -17560,11 +17786,16 @@ function openModelSwitch(session,chip){
 document.getElementById('spawnSwitchUse').addEventListener('click',()=>{
   const choice=switchChoice(),{session}=spawnSwitch;
   if(!choice)return;
+  const plan=swPlan();
+  if(!plan.reason){void checkSwitch(spawnSwitch,plan);return;}
+  if(!spawnSwitch.original.running||Object.keys(spawnSwitch.changes).length)return;
   closeSpawnModal();void modelSwitch.choose(session,choice);
 });
 function closeSpawnModal(){
   window.stopSpawnDictation?.();
   if(spawnSwitch){
+    swPanel.hidden=swReview.hidden=true;swPanel.classList.remove('ready');swPanel.replaceChildren();swReview.replaceChildren();
+    document.getElementById('spawnSwitchUse').textContent='Use';
     spawnSwitch=null;spawnOverlay.classList.remove('spawn-switching');spawnOverlay.setAttribute('aria-label','New agent');
     document.getElementById('spawnSwitchFoot').hidden=true;
   }

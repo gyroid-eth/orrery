@@ -75,6 +75,10 @@ browser が session を選ぶまで pane attach は遅延します。recorder co
 | `GET /portrait` | ORRERY Telemetry portrait passthrough |
 | `STATIC /<path>` | `PUBLIC_FILES` に列挙したページと同梱 asset だけを公開します。directory index は無効です。 |
 
+モデルと権限の一括変更（API 86 の `reconfigure_v1`）は同じ PC の管理済み単独セッションに限ります。Desktop は同一オリジンを確認し、Mobile は認証済み端末の Send from phone と Reader のチケットを照合します。Bridge はループバックの Telemetry にだけ operator capability を渡します。権限を広げる場合は変更内容を確認してから確定します。事前確認の有効期間は最長 90 秒で、稼働中は予約と停止証明を照合して 1 回だけ再開します。結果が不明な場合は自動再送しません。
+
+この認可は OS の本人認証を行いません。同じ UID で制限なく動くプロセスは同じ資格情報を読めるため、人の操作と区別できません。別 PC の操作は受信側の独立した認可が整うまで無効です。
+
 passthrough は全 method を受けますが、request body を読むのは POST だけです。upstream response header は `Content-Type` と cache 制御以外を保持しません。
 
 `/telemetry/spawn-catalog` の upstream は ORRERY Telemetry の `/api/spawn-names` です。Bridge 起動後に先読みし、最後に成功した応答をプロセス内に保持します。取得から 45 秒を過ぎた後は、次の要求で背景更新を 1 件だけ開始し、前回の内容を `X-Orrery-Catalog-State: stale` とともに返します。開いている Cockpit は更新後の内容を取得し直します。スマホは NEW AGENT を開くたびに同じカタログから起動用トークンを発行します。上流が 404 やアクセス拒否を返した場合は保存した応答を破棄します。起動時の検証は従来どおり Telemetry が行います。

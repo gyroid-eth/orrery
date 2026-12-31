@@ -5,6 +5,10 @@ import asyncio
 from collections import Counter
 from contextlib import contextmanager
 import hashlib
+import json
+import os
+from pathlib import Path
+import stat
 import re
 import secrets
 import time
@@ -85,6 +89,71 @@ def message(value):
 
 SWITCH = {"provider", "harness", "model", "effort", "url_index", "url_key", "dsh_approval_mode"}
 EFFORT = re.compile(r"[a-z][a-z0-9_-]{0,31}\Z")
+
+
+RECONFIGURE_API = 86
+PROOF = re.compile(r"[A-Za-z0-9_-]{16,256}\Z")
+RECONFIG_FIELDS = {"model", "effort", "access", "browser_mode", "computer_use",
+                   "browser_auth", "browser_profile", "personal_browser"}
+
+
+def valid_reconfigure(value, *, mobile=False):
+    if not isinstance(value, dict) or type(value.get("check_only")) is not bool:
+        return False
+    required = {"reconfigure", "check_only"}
+    if not value["check_only"]:
+        required.add("review")
+        if not isinstance(value.get("review"), str) or not PROOF.fullmatch(value["review"]):
+            return False
+    changes = value.get("reconfigure")
+    if (set(value) != required or not isinstance(changes, dict) or not changes
+            or set(changes) - RECONFIG_FIELDS or not all(
+                isinstance(v, str) and v.strip() == v and 0 < len(v) <= 256 and v.isprintable()
+                for v in changes.values())):
+        return False
+    if changes.get("browser_mode") == "ego":
+        if changes.get("browser_auth") not in ("login", "public"):
+            return False
+        # The phone catalog has no IDs. Telemetry resolves a unique profile before review.
+        if ("browser_profile" in changes or not mobile) and not re.fullmatch(
+                r"""[^,"'\\\x00-\x1f]{1,64}""", changes.get("browser_profile", "")):
+            return False
+    elif "browser_profile" in changes or "browser_auth" in changes:
+        return False
+    return (changes.get("access", "normal") in ("normal", "auto-review", "full")
+            and changes.get("computer_use", "off") in COMPUTER
+            and changes.get("browser_mode", "off") in BROWSER
+            and ("effort" not in changes or bool(EFFORT.fullmatch(changes["effort"])))
+            and ("personal_browser" not in changes or changes.get("browser_mode") == "personal"
+                 and changes["personal_browser"] in PERSONAL_BROWSERS))
+
+
+def reconfigure_target(row, changes):
+    capability = row.get("reconfigure_v1") or {}
+    running = row.get("running")
+    if (not isinstance(capability, dict) or capability.get("enabled") is not True
+            or row.get("parent_state") != "top" or row.get("parent_agent")
+            or row.get("surface") == "codex-app" or row.get("permission_managed_launch")
+            or row.get("peer") or row.get("remote")
+            or row.get("history_binding") != "bound" or not row.get("history_session_id")
+            or row.get("permission_resume_supported") is not True
+            or row.get("harness_kind") not in {"claude", "codex", "antigravity", "dsh", "hermes"}
+            or type(running) is not bool or (running and not start(row))
+            or (row["category"] != "agent" or row.get("act_state") != "wait"
+                if running else row["category"] not in {"gone", "retired"})):
+        raise Refused("A verified, idle standalone conversation is required")
+    controls = capability.get("controls", {})
+    for key in ("access", "computer_use", "browser_mode"):
+        if key not in changes:
+            continue
+        control = controls.get(key) or {}
+        if (control.get("can_change") is not True or not control.get("value")
+                or changes[key] not in control.get("options", [])
+                or changes[key] in (control.get("unavailable") or {})
+                or key == "access" and (row["harness_kind"] == "dsh" and not running
+                                        or row["harness_kind"] != "dsh" and changes[key] == "auto-review")):
+            raise Refused("This permission is unavailable")
+    return "restart" if running else "resume"
 
 
 def valid_action(action, value):
@@ -224,6 +293,8 @@ class SessionActions:
         self.restart_ids = {}
         self.recent = {}
         self.switching = {}
+        self.reviews = {}
+        self.unconfirmed = {}
 
     def progress(self):
         now = time.monotonic()
@@ -305,7 +376,8 @@ class SessionActions:
             raise Revoked("Send from phone was turned off", stage=stage)
         try:
             result = await self.dashboard(path, payload, timeout=timeout)
-        except EffortRateLimited:
+        except Refused as error:
+            error.stage = stage
             raise
         except (OSError, ClientError, TimeoutError, KeyError, ValueError) as error:
             raise Refused("Telemetry did not return a result. Check the session before trying again",
@@ -380,6 +452,112 @@ class SessionActions:
         if version is None:
             version = await self.dashboard("/api/version", timeout=5)
         return version.get("api", 0) >= LAUNCH_PROOF_API and version.get("session_action_revision") is True
+
+    def _reconcile_restart(self, name, row):
+        pending = self.unconfirmed.get(name)
+        if pending is None:
+            return
+        sid, revision, deadline = pending
+        # Only a fresh bound row can clear uncertainty. A stopped row can be
+        # the gap between Exit and Resume, so expiry alone is never evidence.
+        current = start(row)
+        bound = (row.get("history_binding") == "bound" and row.get("history_session_id")
+                 and not row.get("remote") and not row.get("peer")
+                 and not row.get("resume_confirmation_pending")
+                 and not row.get("resume_in_progress_at") and not row.get("tools_change_generation"))
+        live = row.get("running") is True and row.get("category") == "agent" and current
+        stopped = (row.get("running") is False and row.get("category") in {"gone", "retired"}
+                   and row.get("resume_capability") == "ready" and not current)
+        changed = live and current != revision
+        settled = (time.monotonic() >= deadline and row.get("permission_resume_supported") is True
+                   and (stopped or (live and row.get("act_state") == "wait")))
+        if bound and (changed or (settled and row["history_session_id"] == sid)):
+            del self.unconfirmed[name]
+            return
+        raise Refused("Checking the previous restart…", stage="resume", pending=True)
+
+    async def _reconfigure(self, row, authorized, value, expected, api, scope):
+        if (api < RECONFIGURE_API or not valid_reconfigure(value, mobile=scope is not None) or not expected
+                or (row.get("running") and "session_action_revision" not in expected)
+                or not {"history_session_id", "running",
+                        "parent_state", "harness_kind"} <= expected.keys()):
+            raise Refused("Refresh the original conversation")
+        changes = value["reconfigure"]
+        action = reconfigure_target(row, changes)
+        name, sid = row["name"], row["history_session_id"]
+        version = await self.dashboard("/api/version", timeout=5)
+        if (version.get("api", 0) < RECONFIGURE_API or version.get("runtime_mode", "legacy") != "legacy"
+                or version.get("reconfigure_v1") is not True):
+            raise Refused("Update ORRERY on the target computer first")
+        permission = {"history_session_id": sid, "reconfigure": changes}
+        jump = {"session": name, "runtime_mode": "legacy", "open": False,
+                "check_only": value["check_only"], "permission": permission,
+                "expected_start": start(row) if row["running"] else "stopped"}
+        # Never expose the upstream review, operation or stop proof to the webview.
+        # Telemetry independently authenticates the operator at reservation time.
+        now = time.monotonic()
+        self.reviews = {key: item for key, item in self.reviews.items() if item[0] > now}
+        if value["check_only"]:
+            checked = await self._write(authorized, "/api/jump", jump, stage="check")
+            review = checked.get("review")
+            expands = checked.get("expands")
+            ttl = checked.get("expires_in")
+            if (checked.get("action") != action or not isinstance(review, str)
+                    or not PROOF.fullmatch(review) or type(ttl) is not int or not 0 < ttl <= 90
+                    or not isinstance(expands, list) or not all(isinstance(k, str) for k in expands)
+                    or not all(isinstance(checked.get(k), dict) for k in ("before", "after"))):
+                raise Refused("Telemetry did not verify the changes")
+            key = secrets.token_hex(24)
+            self.reviews[name] = (now + ttl, key, review, row, changes, scope)
+            return dict(ok=True, review=key, expires_in=ttl, action=action, expands=expands, **{
+                k: {field: v for field, v in checked[k].items()
+                    if field in RECONFIG_FIELDS and isinstance(v, str)
+                    and (scope is None or field != "browser_profile")} for k in ("before", "after")})
+        saved = self.reviews.pop(name, None)
+        if (not saved or saved[5] != scope or saved[1] != value["review"] or saved[4] != changes
+                or not same(saved[3], row, (*TARGET, "model_id", "effort", "reconfigure_v1"))):
+            raise Refused("Review expired or conversation changed. Check again")
+        permission = {**permission, "review": saved[2]}
+        jump = {**jump, "permission": permission}
+        # Fence cancellations as well as lost network responses. No automatic replay.
+        # A review can be almost expired at submission. Allow an in-flight
+        # launch its own reconciliation window, also on task cancellation.
+        self.unconfirmed[name] = (sid, start(row), time.monotonic() + 90)
+        try:
+            result = await self._write(authorized, "/api/jump", jump,
+                                       stage="check" if row["running"] else "resume")
+            if row["running"]:
+                operation = result.get("operation")
+                if not isinstance(operation, str) or not PROOF.fullmatch(operation):
+                    raise Refused("Restart was not reserved", pending=True)
+                current = await self._require_row(name, None)
+                if not same(row, current, TARGET) or reconfigure_target(current, changes) != "restart":
+                    raise Refused("The agent changed before Exit")
+                self.active[name] = "restarting"
+                marker = self.restart_ids[name] = secrets.token_hex(12)
+                await self._announce(name, marker, "starting")
+                stopped = await self._write(authorized, "/api/exit", {
+                    "session": name, "expected_start": start(row), "history_session_id": sid,
+                    "operation": operation, "interrupt": False}, stage="exit")
+                proof = stopped.get("stop_proof")
+                if not isinstance(proof, str) or not PROOF.fullmatch(proof):
+                    raise Refused(STOP_UNCONFIRMED, stage="wait", pending=True)
+                result = await self._write(authorized, "/api/jump", {
+                    **jump, "permission": {**permission, "operation": operation, "stop_proof": proof}},
+                    stage="resume")
+            if result.get("action") != "resumed":
+                raise Refused("Restart not confirmed", stage="resume", pending=True)
+        except Refused as error:
+            if error.pending:
+                self.unconfirmed[name] = (sid, start(row), time.monotonic() + 90)
+            else:
+                self.unconfirmed.pop(name, None)
+            if error.stage == "resume" and not error.pending:
+                error.stopped = True
+            raise
+        self.unconfirmed.pop(name, None)
+        return dict(ok=True, result="restarted" if row["running"] else "resumed",
+                    warning=message(result.get("warning")))
 
     async def _change(self, row, ref, authorized, changes, api, personal_browser=None, confirmed=False, ego=None):
         effect = "restart" if row.get("running") is True else "resume"
@@ -527,14 +705,23 @@ class SessionActions:
 
     async def run(self, name, action, value=None, *, ref=None, original=None, desktop_expected=None,
                   authorized=lambda:True, api=LAUNCH_PROOF_API, history=None, personal_browser=None,
-                  wait_for_exit=True, confirmed=False, ego=None, after_turn=False, stop_now=None):
+                  wait_for_exit=True, confirmed=False, ego=None, after_turn=False, stop_now=None, review_scope=None):
         if name in self.active:
             return dict(ok=False, error="A session action is already running", stage="check")
         self.active[name] = "checking"
         before = result = None
         try:
             before = self._notify_session_change(name)
-            row = await self._require_row(name, ref, live=action in {"exit", "effort", "speed", "switch"})
+            # The live summary can omit history and resume evidence.
+            live = name not in self.unconfirmed and action in {"exit", "effort", "speed", "switch"}
+            try:
+                row = await self._require_row(name, ref, live=live)
+            except Refused as error:
+                if name in self.unconfirmed:
+                    error.pending = True
+                    error.stage = "resume"
+                raise
+            self._reconcile_restart(name, row)
             if original is not None and not same(original, row, TARGET):
                 raise Refused("The session changed. Refresh to continue")
             if action == "approval_mode" and (original is not None or not valid_action(action, value)
@@ -565,6 +752,10 @@ class SessionActions:
                 result = dict(ok=True, result="exited" if wait_for_exit else "sent", stopped=wait_for_exit)
                 if after_turn and booked:
                     result.update(booked)
+            elif action == "reconfigure":
+                if original is not None and review_scope is None:
+                    raise Refused("A verified Reader is required")
+                result = await self._reconfigure(row, authorized, value, desktop_expected or original, api, review_scope)
             elif action == "switch":
                 result = await self._switch(row, value, authorized)
             elif action in ("effort", "speed"):
@@ -639,12 +830,48 @@ class SessionActions:
                                             or (result or {}).get("result") == "sent")
 
 
+def operator_capability():
+    """Match http_operator.read_capability. This does not isolate unrestricted same-UID processes."""
+    home = Path(os.environ.get("AGENTSTACK_HOME") or "~/.agentstack").expanduser()
+    runtime = home / "runtime"
+    path = runtime / "http-operator.json"
+    try:
+        if not home.is_absolute() or home.resolve() != home:
+            raise ValueError
+        for parent in (home, runtime):
+            info = parent.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise ValueError
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info, current = os.fstat(fd), path.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1
+                    or not os.path.samestat(info, current)):
+                raise ValueError
+            raw = stream.read(4097)
+        data = json.loads(raw)
+        if (len(raw) > 4096 or set(data) != {"kind", "capability"}
+                or data["kind"] != "orrery-http-operator-v1"
+                or not re.fullmatch(r"[A-Za-z0-9_-]{43}", data["capability"])):
+            raise ValueError
+        return data["capability"]
+    except (OSError, ValueError, AttributeError, RuntimeError, TypeError, KeyError):
+        raise Refused("HTTP_OPERATOR_UNAVAILABLE") from None
+
+
 async def dashboard_request(session, origin, audit, path, payload=None, *, timeout):
     exit_request = path == "/api/exit"
     recipient = payload.get("session") if exit_request else None
     options = dict(timeout=ClientTimeout(total=timeout), allow_redirects=False)
     if payload is not None:
         options["json"] = payload
+        permission = payload.get("permission")
+        if ((path == "/api/jump" and isinstance(permission, dict) and "reconfigure" in permission)
+                or (exit_request and "operation" in payload)):
+            if not re.fullmatch(r"http://(?:127\.0\.0\.1|\[::1\]):[0-9]{1,5}", origin):
+                raise Refused("HTTP_OPERATOR_UNAVAILABLE")
+            options["headers"] = {"Authorization": "Bearer " + operator_capability()}
     try:
         async with session.request("GET" if payload is None else "POST", origin + path, **options) as response:
             if response.status == 429 and path == "/api/jump" and payload is not None and "effort" in payload:
@@ -695,6 +922,8 @@ async def _body(request):
 def _http_result(result):
     headers = {"Cache-Control": "no-store"}
     status = 200 if result.get("ok") else 409
+    if result.get("error") == "HTTP_OPERATOR_UNAVAILABLE":
+        status = 503
     if "_retry_after" in result:
         # Keep 429 even when the upstream omitted the optional header.
         status = 429
@@ -732,10 +961,21 @@ async def desktop_action(request):
         browser = body.get("personal_browser")
         if "confirmed" in body and (action != "approval_mode" or body["confirmed"] is not True):
             raise ValueError("Invalid approval confirmation")
+        if action == "reconfigure":
+            # Browser provenance is an additional guard, never operator authorization.
+            origin = request.headers.get("Origin")
+            if (not origin or origin != "http://" + request.host
+                    or len(request.headers.getall("Origin", [])) != 1
+                    or request.headers.getall("Sec-Fetch-Site", []) != ["same-origin"]
+                    or "Authorization" in request.headers):
+                return web.json_response({"ok": False, "error": "Desktop origin required"}, status=403)
+            if (set(body) != {"session", "action", "value", "api", "expected"}
+                    or not valid_reconfigure(value)):
+                raise ValueError("Invalid desktop reconfiguration")
         optional = {"personal_browser", "confirmed"} | EGO_FIELDS
         if (set(body) - optional != {"session", "action", "value", "api", "expected"}
                 or not isinstance(name, str) or NAME.fullmatch(name) is None
-                or action in {"exit", "resume"} or not valid_action(action, value)
+                or action in {"exit", "resume"} or (action != "reconfigure" and not valid_action(action, value))
                 or type(api) is not int or api < 45
                 or not isinstance(expected, dict) or set(expected) - set(TARGET)):
             raise ValueError("Invalid session action request")

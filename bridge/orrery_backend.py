@@ -5360,6 +5360,13 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
     content_type = request.headers.get("Content-Type")
     if content_type:
         headers["Content-Type"] = content_type
+    # Only the dedicated desktop transaction may forward a review or a stop proof.
+    if body and upstream.path.rstrip("/") in {"/api/jump", "/api/exit"}:
+        incoming = _action_object(body)
+        permission = incoming.get("permission")
+        if "operation" in incoming or (isinstance(permission, dict)
+                and {"reconfigure", "operation", "stop_proof"}.intersection(permission)):
+            return web.json_response({"ok": False, "error": "Use the session action"}, status=403)
     change = contextlib.nullcontext()
     if request.method == "POST" and target in {"/api/jump", "/api/kill", "/api/exit", "/api/reactivate"}:
         from session_actions import ACTIONS_KEY

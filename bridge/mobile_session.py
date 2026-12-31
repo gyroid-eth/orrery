@@ -8,7 +8,7 @@ import time
 from aiohttp import ClientError
 
 from session_actions import (EGO_FIELDS, INSTANCE, MAIL_INSTANCE, PERSONAL_BROWSERS, REF, STOP_NOW, Refused, ego_selection, exitable,
-                             resume_control, setting, start, valid_action)
+                             resume_control, setting, start, valid_action, valid_reconfigure, RECONFIGURE_API)
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,95}\Z")
 TICKET_SECONDS = 120
@@ -16,6 +16,10 @@ TICKET_SECONDS = 120
 
 def _selection(payload):
     action, value = payload["action"], payload.get("value")
+    if action == "reconfigure":
+        if not valid_reconfigure(value, mobile=True):
+            raise ValueError("Invalid reconfiguration")
+        return value, {}
     if action == "permissions":
         if not isinstance(value, dict) or EGO_FIELDS.intersection(payload):
             raise ValueError("Invalid permission selection")
@@ -41,7 +45,7 @@ def valid(payload):
                 and (not fields or fields == REF and isinstance(payload["mail_instance_id"], str)
                      and MAIL_INSTANCE.fullmatch(payload["mail_instance_id"]) is not None
                      and type(payload["mail_agent_id"]) is int and payload["mail_agent_id"] > 0))
-    if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort", "speed", "switch"):
+    if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort", "speed", "switch", "reconfigure"):
         return False
     fields = {"action", "ticket"} | ({"value"} if action not in {"exit", "resume"} else set())
     if action == "exit" and payload.get("after_turn") is True:
@@ -86,7 +90,8 @@ class MobileSessions:
             if ticket is None or ticket[1] != scope:
                 return dict(ok=False, error="These controls expired. Refresh to continue")
             expiry, _, row, ref, managed_at_review, saved_at_review, can_resume = ticket
-            if not (action == "switch" and payload["value"].get("check_only")):  # Asking what would change uses nothing up.
+            if not (action in ("switch", "reconfigure") and isinstance(payload.get("value"), dict)
+                    and payload["value"].get("check_only") is True):  # Asking what would change uses nothing up.
                 del self.tickets[payload["ticket"]]
             if time.monotonic() >= expiry or (managed_at_review, saved_at_review) != (managed_send, saved):
                 return dict(ok=False, error="These controls expired. Refresh to continue")
@@ -96,6 +101,17 @@ class MobileSessions:
                 value, ego = _selection(payload)
             except ValueError as error:
                 return dict(ok=False, error=str(error))
+            if action == "reconfigure":
+                if not managed_send or not row.get("reconfigure_v1"):
+                    return dict(ok=False, error="Update ORRERY on this computer first")
+                outcome = await self.actions.run(
+                    row["name"], action, value, original=row, ref=ref, authorized=authorized,
+                    api=RECONFIGURE_API, review_scope=(scope, payload["ticket"], saved, generation))
+                if not outcome["ok"]:
+                    return dict(ok=False, error=outcome["error"], stopped=outcome.get("stopped", False),
+                                **({"resume_confirmation_pending": True}
+                                   if outcome.get("resume_confirmation_pending") else {}))
+                return outcome if value["check_only"] else dict(ok=True, action="resumed")
             new_personal = (action == "browser_mode" and value == "personal"
                             or action == "permissions" and value["browser_mode"] == "personal")
             browser = None
@@ -147,8 +163,9 @@ class MobileSessions:
         if payload.get("resume") is True:
             can_resume, reason = resume_control(row)
             resume = dict(can_resume=can_resume, resume_reason=reason)
+        capability = row.get("reconfigure_v1") if managed_send else None
         ticket = None
-        if (can_exit or can_resume or row.get("effort_live") is True or row.get("speed_live") is True
+        if (capability or can_exit or can_resume or row.get("effort_live") is True or row.get("speed_live") is True
                 or any(control["action"] for control in controls.values())):
             now = time.monotonic()
             self.tickets = {key:value for key,value in self.tickets.items() if value[0] > now}
@@ -158,6 +175,8 @@ class MobileSessions:
             self.tickets[ticket] = (now + TICKET_SECONDS, scope, row, ref, managed_send, saved, can_resume)
         reply = dict(ok=True, controls=controls, can_exit=can_exit, ticket=ticket,
                      managed_launch=row.get("permission_managed_launch") is True, **resume)
+        if capability:
+            reply["reconfigure_v1"] = capability
         if permission_batch and row.get("permission_batch") is True and all(control["action"] for control in controls.values()):
             reply["permission_batch"] = True
         if exit_after_turn and can_exit:

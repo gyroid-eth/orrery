@@ -1191,6 +1191,20 @@ def install_routes(app,coordinator):
         managed_send=request.headers.getall('X-ORRERY-Mobile-Managed-Send',[])
         if managed_send and (operation!='session' or managed_send!=['1']):
             return reply({'error':'input_request_denied'},403)
+        reconfigure = request.headers.getall('X-ORRERY-Mobile-Reconfigure', [])
+        action = payload.get('action') if operation == 'session' and isinstance(payload, dict) else None
+        if reconfigure and (action not in ('view', 'reconfigure') or reconfigure != ['1']):
+            return reply({'error':'input_request_denied'},403)
+        if action == 'reconfigure':
+            from session_actions import Refused, operator_capability
+            auth = request.headers.getall('Authorization', [])
+            if not reconfigure or not managed_send or len(auth) != 1 or not auth[0].isascii():
+                return reply({'error':'input_request_denied'},403)
+            try:
+                if not secrets.compare_digest(auth[0], 'Bearer ' + operator_capability()):
+                    return reply({'error':'input_request_denied'},403)
+            except Refused:
+                return reply({'error':'HTTP_OPERATOR_UNAVAILABLE'},503)
         steer_capability = request.headers.getall('X-ORRERY-Mobile-Steer', [])
         if steer_capability and not (
                 steer_capability == ['1'] and operation in {'capability','prepare','commit','status','cancel'}
@@ -1228,6 +1242,8 @@ def install_routes(app,coordinator):
                     raise InputRefused('input_header_invalid')
                 options['ink']=tickets[0]
             value=await coordinator.request(operation,payload,**options)
+            if action == 'view' and not reconfigure:
+                value.pop('reconfigure_v1', None)
             # Older relays require exactly contract, epoch and state for queue.
             if operation=='queue' and request.headers.getall('X-ORRERY-Mobile-Queue-Reason',[])!=['1']:
                 value.pop('error',None)
