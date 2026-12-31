@@ -1478,13 +1478,41 @@ function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
  }}
 }
 
+// Count simultaneous contacts only. Once a finger strays, lifting it back
+// at its origin cannot turn a pan or pinch into a history command.
+function historyTap(){
+ const starts=new Map()
+ let at,count,invalid
+ return {
+  multi(){return starts.size>1},
+  pending(){return count>=2&&!invalid&&starts.size>0},
+  reset(){starts.clear()},
+  down(e){
+   if(!starts.size){at=e.timeStamp;count=0;invalid=false}
+   if(count!==starts.size||count>=3||e.width>40||e.height>40)invalid=true
+   count++
+   starts.set(e.pointerId,[e.clientX,e.clientY])
+  },
+  move(e){
+   const start=starts.get(e.pointerId)
+   if(start&&(e.timeStamp-at>320||Math.hypot(e.clientX-start[0],e.clientY-start[1])>14))invalid=true
+  },
+  end(e){
+   this.move(e)
+   if(!starts.delete(e.pointerId))return
+   if(e.type!=='pointerup')invalid=true
+   if(!invalid&&!starts.size&&count>=2&&e.timeStamp-at<=320)return count
+  }
+ }
+}
+
 function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,current,composer,ready,edit,zoom,draft,onMode,share}){
  let remote
  const bar=document.createElement('div')
  bar.hidden=true;bar.className='conversation-ink'
  host.append(bar)
  let enabled=false,loop=false,writer=null,stylus=false
- const history=[],pages=new Map()
+ const history=[],redo=[],pages=new Map()
  let writing=false,drawing=false
  const types=['Pen','Marker','Brush'];let erasing=false
  const pens=[{type:0,color:'#d42d43',w:4,alpha:100},{type:1,color:'#ffc312',w:22,alpha:45},{type:2,color:'#8944c6',w:14,alpha:90}]
@@ -1546,24 +1574,40 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
  function mode(value){
   if(writer||!ready())return
   enabled=value
-  if(!enabled)loop=erasing=false
+  if(!enabled){tap.reset();fingers.clear();loop=erasing=false}
   sync()
  }
- function undo(){
+ function undo(){return reverse(history,redo)}
+ function reverse(from,to){
   if(writer||!ready())return
-  const entry=history.at(-1)
+  const entry=from.at(-1)
   if(!entry)return
   const {page,removed,index,last}=entry,items=itemsOf(page).slice()
-  if(removed)items.splice(index,0,{...removed,...remote?.id()})
-  else{
-   const at=items.findIndex(a=>a.line===entry.added)
-   if(at<0){history.pop();sync();return}
-   items.splice(at,1)
+  // Never replay onto a different draft after a send, deletion or remote update.
+  if(from===redo&&(items.length!==entry.lines.length||items.some((a,i)=>a.line!==entry.lines[i]))){
+   redo.length=0;return
+  }
+  let inverse
+  if(removed){
+   if(items.some(a=>a.line===removed.line))return
+   items.splice(index,0,{...removed,...(!removed.point&&remote?.id())})
+   inverse={page,added:removed.line}
+  }else{
+   const at=items.findIndex(a=>a.line===entry.added&&!a.foreign)
+   if(at<0){from.pop();sync();return}
+   const [stroke]=items.splice(at,1)
+   const note=!items.length&&(draft?find(page):find(page)?.note)
+   inverse={page,removed:stroke,index:at,last:note?{comment:note.comment,attachments:note.attachments}:null}
   }
   const files=last?.attachments?.map(a=>a.preview&&a.file?{...a,preview:URL.createObjectURL(a.file)}:a)
-  if(write(page,items,files,last?.comment))history.pop()
+  const ok=write(page,items,files,last?.comment)
+  if(ok){
+   if(to===redo)inverse.lines=items.map(a=>a.line)
+   from.pop();to.push(inverse)
+  }
   else root.OrreryCommentTools?.releaseEntries(files)
   sync()
+  return ok
  }
  // Mean brightness of the shown bitmap around a point of the window, 0 to 1.
  const bitmapOf=p=>p.layer.parentNode?.querySelector(':scope > img,:scope > canvas:not(.conversation-ink-tint)')
@@ -1685,6 +1729,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   const note=!next.length&&(draft?find(page):find(page)?.note)
   const last=note?{comment:note.comment,attachments:note.attachments}:null
   if(!write(page,next))return
+  redo.length=0
   history.push({page,added:added?.line,removed,index:removed?items.indexOf(removed):items.length,last})
   if(history.length>40)history.shift()
   sync()
@@ -1760,6 +1805,36 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   }
  })
  const fingers=new Map()
+ const tap=historyTap()
+ let notice,hideNotice
+ function finishTouch(e){
+  const count=tap.end(e)
+  if(!count||!enabled||bar.hidden||ring.busy()||writer||!ready())return
+  if(!(count===2?undo():reverse(redo,history)))return
+  if(!notice){
+   notice=document.createElement('span')
+   notice.setAttribute('role','status')
+   notice.style.cssText='position:absolute;top:12px;left:50%;transform:translateX(-50%);padding:5px 12px;border-radius:18px;background:#222d;color:white;font:13px system-ui;pointer-events:none;z-index:20'
+   host.append(notice)
+  }
+  notice.textContent=count===2?'Undo':'Redo';notice.hidden=false
+  clearTimeout(hideNotice);hideNotice=setTimeout(()=>notice.hidden=true,650)
+ }
+ function trackTouch(e){
+  if(e.pointerType!=='touch'||!enabled||bar.hidden)return
+  if(e.type==='pointerdown'){
+   if(!e.target.closest('.conversation-ink-layer,.ink-paper')||e.target.closest('button')||
+      ring.busy()||writer?.stylus||e.timeStamp<quietUntil||!ready()){tap.reset();return}
+   tap.down(e)
+   if(tap.multi()&&writer?.touch)cancel()
+  }else if(e.type==='pointermove'){
+   for(const point of e.getCoalescedEvents?.()||[])tap.move(point)
+   tap.move(e)
+  }else finishTouch(e)
+ }
+ for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])
+  host.addEventListener(type,trackTouch,{capture:true,signal})
+
  // Capture before the wheel or a mesh's two-finger camera handler. A palm
  // already resting when the pen lands must lift before it can pan again.
  let quietUntil=0
@@ -1767,7 +1842,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   if(bar.hidden||!e.target.closest?.('.conversation-ink,.conversation-ink-layer,.mesh-sketch'))return
   if(e.pointerType==='pen'){
    if(e.type==='pointerdown'){
-    fingers.clear()
+    tap.reset();fingers.clear()
     if(writer?.touch)cancel()
     ring.cancelTouch(e)
    }
@@ -1806,7 +1881,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    if(e.pointerType==='pen'){stylus=true;cancel()}
    if(e.pointerType==='touch'){
     fingers.set(e.pointerId,{x:e.x,y:e.y,broad:e.width>40})
-    if(fingers.size>1||stylus||e.width>40){
+    if(tap.multi()||fingers.size>1||stylus||e.width>40){
      if(writer?.touch)cancel()
      return
     }
@@ -1829,11 +1904,12 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    e.stopPropagation()
    if(e.pointerType==='pen'&&!e.buttons&&!writer?.stylus){
     quietUntil=e.timeStamp+320
-    fingers.clear()
+    tap.reset();fingers.clear()
     if(writer?.touch)cancel()
    }
    const finger=fingers.get(e.pointerId)
    if(finger){
+    if(tap.pending())return
     const before=pose()
     finger.x=e.x;finger.y=e.y
     if((!finger.broad||fingers.size>1)&&(!writer||writer.p!==p||stylus)){
@@ -1872,7 +1948,8 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
  function clear(){
   remote?.stop();remote=null
   cancel();observer.disconnect();pages.forEach(p=>{release(p);p.layer.remove()});pages.clear()
-  fingers.clear();history.length=0
+  tap.reset();fingers.clear();history.length=redo.length=0
+  clearTimeout(hideNotice);notice?.remove();notice=null
  }
  signal.addEventListener('abort',()=>{clear();host.classList.remove('inking');bar.remove()})
  const api={bind,clear,sync,mode,openShot(saved){
@@ -1882,7 +1959,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   sync()
  },show(value){
   bar.hidden=!value
-  if(!value){ring.shut();cancel();enabled=loop=erasing=false}
+  if(!value){tap.reset();fingers.clear();ring.shut();cancel();enabled=loop=erasing=false}
   sync()
  }}
  return api

@@ -697,6 +697,69 @@ def test_sparse_circle_is_one_rounded_erasable_stroke(cockpit):
     assert js("inkItems().length") == 0
 
 
+def test_tap_history_limits():
+    import subprocess
+    source = Path(__file__).resolve().parents[1].joinpath('conversation_ink.js').read_text()
+    helper = source[source.index('function historyTap()'):source.index('function mount({host,scroller')]
+    subprocess.run(['node', '-e', helper + """
+      const assert=require('node:assert/strict')
+      function gesture(n,delay,travel,cancel=false){
+        const tap=historyTap(),point=(pointerId,clientX=0,timeStamp=0)=>({pointerId,clientX,clientY:5,timeStamp,type:'pointerup'})
+        for(let i=0;i<n;i++)tap.down(point(i))
+        tap.move(point(1,travel))
+        for(let i=0;i<n-1;i++)assert.equal(tap.end({...point(i),type:cancel?'pointercancel':'pointerup'}),undefined)
+        return tap.end(point(n-1,0,delay))
+      }
+      assert.equal(gesture(2,300,10),2)
+      assert.equal(gesture(3,200,0),3)
+      for(const args of [[1,0,0],[4,0,0],[2,321,0],[3,10,15],[2,30,1,true]])
+        assert.equal(gesture(...args),undefined)
+    """], check=True)
+
+
+def test_touch_history(cockpit):
+    js=touch_page(cockpit)
+    js("""window.stroke=x=>{emit(1,'down',x);emit(1,'move',x+30);emit(1,'up',x+50)}
+      window.chord=(n,move=0)=>{
+        emit(1,'down',80);emit(1,'move',84);
+        for(let i=2;i<=n;i++)emit(i,'down',80*i);
+        if(move)emit(2,'move',160+move);
+        for(let i=1;i<=n;i++)emit(i,'up',80*i);
+      }
+      stroke(40);stroke(160);window.savedLines=JSON.stringify(inkItems())
+      chord(2,55);chord(2)""")
+    assert js("inkItems().length===1 && inkItems()[0].line[0][0]===JSON.parse(savedLines)[0].line[0][0]")
+    js("chord(3)")
+    assert js("JSON.stringify(inkItems())===savedLines")
+    js("chord(2);stroke(250);chord(3)")
+    assert js("inkItems().length===2 && JSON.stringify(inkItems())!==savedLines")
+    js("""document.querySelector('[data-ink=bead]').click()
+          document.querySelector('[data-ink=Erase]').click()
+          emit(1,'down',265);emit(1,'up',265)""")
+    assert js("inkItems().length")==1
+    js("chord(2)")
+    assert js("inkItems().length")==2
+    js("chord(3)")
+    assert js("inkItems().length")==1
+    js("""document.querySelector('[data-ink=Pen]').click();chord(2)
+          emit(9,'down',150);chord(2);emit(9,'up',210)""")
+    assert js("inkItems().length===3")
+
+
+def test_touch_history_native_contacts(cockpit):
+    js=touch_page(cockpit)
+    client=cockpit[2]
+    client.call('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
+    js("emit(1,'down',120);emit(1,'move',200);emit(1,'up',210)")
+    js("delete document.querySelector('.conversation-ink-layer').setPointerCapture")
+    for count,expected in [(2,0),(3,1)]:
+        touches=[dict(x=90+i*60,y=160,id=i+1) for i in range(count)]
+        client.call('Input.dispatchTouchEvent',type='touchStart',touchPoints=touches[:1])
+        client.call('Input.dispatchTouchEvent',type='touchStart',touchPoints=touches)
+        client.call('Input.dispatchTouchEvent',type='touchEnd',touchPoints=[])
+        assert js("check().slice(0,3)")==[expected,0,0]
+
+
 def test_palm_alone_does_not_pan_before_the_pen_lands(cockpit):
     js=touch_page(cockpit)
     js("emit(1,'down',60,48);emit(1,'move',90);emit(1,'move',110)")
