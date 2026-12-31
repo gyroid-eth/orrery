@@ -246,6 +246,15 @@
           paint();clip.focus({preventScroll:true});
         };
         item.append(icon,label);
+        if(openImage&&entry.pasteId&&!masked){
+          const reason=root.OrreryPasteShare?.reason(entry);
+          if(reason){
+            const status=node('small','paste-status');
+            status.textContent=reason;
+            item.append(status);
+            icon.setAttribute('aria-label','Open image for notes · '+reason);
+          }
+        }
         if(destination){
           const row=rows.get(entry)||{owner,pending:new Set(),saved:new Map()};
           rows.set(entry,row);
@@ -300,10 +309,11 @@
         if(!(openImage&&format.kind==='image')&&entries.some(entry=>entry.file&&entry.name===file.name&&entry.file.size===file.size&&entry.file.lastModified===file.lastModified))continue;
         const mime=format.extension==='jpg'||format.extension==='jpeg'?'image/jpeg':'image/'+format.extension;
         const preview=format.kind==='image'?URL.createObjectURL(file.slice(0,file.size,mime)):null;
-        if(!append({file,name:file.name,...format,preview,...(preview&&openImage?{pasteId:crypto.randomUUID()}:{})})){
+        if(!append({file,name:file.name,...format,preview,...(preview&&openImage?{pasteId:root.OrreryPasteShare?.id()||crypto.randomUUID()}:{})})){
           if(preview)URL.revokeObjectURL(preview);
           break;
         }
+        if(preview&&openImage)root.OrreryPasteShare?.added(entries.at(-1));
       }
       if(errors.length)onError(errors.join(' '));
       paint();
@@ -366,7 +376,7 @@
       }
     }
     return {add:files=>{if(!covered())add(files);},addPaths:paths=>{if(!covered())addPaths(paths);},
-      clear,drop,load,take,paste,syncPreviews,get choosing(){return pickerGen!==null;},get pending(){return pending;},get entries(){return entries.slice();}};
+      repaint:paint,clear,drop,load,take,paste,syncPreviews,get choosing(){return pickerGen!==null;},get pending(){return pending;},get entries(){return entries.slice();}};
   }
   async function upload(target,entries,beforeSave=()=>{}){
     return transfer(entries,JSON.stringify(target),async(entry,request)=>{

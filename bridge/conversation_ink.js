@@ -1302,8 +1302,9 @@ function discard(notes,name){
    root.OrreryPdfRegionNote?.inkFor?.(n.pdfRegionProof)?.ink)
  claim(inks,name,'discard').catch(()=>{})
 }
-async function claim(inks,name,action='claim'){
+async function claim(inks,name,action='claim',entries){
  const ids=inks.flatMap(ink=>ink?.items?.filter(a=>a.uid&&(action==='claim'||!a.foreign)).map(a=>a.uid)||[])
+ if(entries&&root.OrreryPasteShare?.has(entries))return root.OrreryPasteShare.claim(entries,ids)
  if(!ids.length)return
  const response=await fetch(inkURL(name),{method:'POST',cache:'no-store',referrerPolicy:'no-referrer',
   headers:{'Content-Type':'application/json'},body:JSON.stringify({action,name,session:name?undefined:root.activeSession?.(),key:secret(),device:deviceOf(name),ids})})
@@ -1886,5 +1887,5 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
  }}
  return api
 }
-root.OrreryInk=Object.freeze({mount,claim,discard,compose,thumbnail,pasteThumbnail,instruction,raster,markdown,paper})
+root.OrreryInk=Object.freeze({secret,deviceOf,mount,claim,discard,compose,thumbnail,pasteThumbnail,instruction,raster,markdown,paper})
 })(window);

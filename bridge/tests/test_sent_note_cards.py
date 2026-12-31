@@ -8,6 +8,97 @@ from test_conversation_review_regressions import cockpit
 from test_sticker_reply_row import _event, _open_events
 
 
+def pasted_wire(case):
+    intro = ('Read the handwritten marks and numbered comments. List the edits by number before revising. '
+             'Highlights may be for emphasis only. Ask about unclear marks.')
+    marker = " [image: '/fixture/.orrery-input-images/"+'a'*32+".png']"
+    point = '; point x,y=1,2' if case == 'point' else ''
+    area = ('File: "Image 1" | Heading: "Image area" | Quote: "Image area: pixels x0,y0,x1,y1=0,0,64,64 '
+            'of 64x64'+point+'; oriented top-left; SHA-256 '+'a'*64+'; crop: '+'b'*32+'.png." | Instruction: "Check here"')
+    ink = 'File: "Image 1" | Heading: "Ink · 1" | Quote: "Annotated page 1 · '+'c'*32+'.png" | Instruction: "'+intro+'"'
+    notes = [area, ink] if case in ('both','summary') else [ink] if case=='ink' else [area]
+    originals = 2 if case=='two' else 1
+    count = originals+len(notes)
+    wire = ('Overall: "First words" | ' if case=='summary' else '')+'Overall attachments: '+', '.join(
+        '"Shot.png ('+str(i)*32+'.png)"' for i in range(originals))
+    wire += ''.join(f' | Note {i}: '+note for i,note in enumerate(notes,1))+marker*count
+    if case=='legacy':
+        wire = marker.strip()+' Note 1: File: "Image 1" | Heading: "Image area" | Quote: "2913, 1651, 2914, 1652" | Instruction: "Check here"'+marker
+    if case in ('missing','partial','partial-pair','document','file'):
+        wire,count=pasted_wire('both' if case=='partial-pair' else 'ink')
+        if case=='partial-pair':
+            wire=wire.replace('; oriented top-left','; point x,y=32,32; oriented top-left')
+        if case=='document':
+            wire=wire.replace('Note 1:', 'Note 1: File: "plan.md" | Quote: "Keep this note" | Note 2:')
+        if case=='file':
+            wire=wire.replace('Overall attachments: ', 'Overall attachments: "Readme (readme.txt)", ').replace('"Image 1"', '"Image 2"')
+            wire=wire.replace(marker," [file: '/fixture/readme.txt']"+marker,1)
+        if case.startswith('partial'):
+            count-=1
+        if case=='missing':
+            count=0
+    return wire, count
+
+
+def test_legacy_caption_without_last_marker(cockpit):
+    from test_conversation_inline_images import prepare
+    wire,_=pasted_wire('legacy')
+    ref=dict(id='a'*32,label='Crop',kind='image',input_image=True,input_image_slot=1)
+    event=_event('notes',wire,input_display_text=wire.rsplit(' [image:',1)[0],input_images=True,
+                 input_image_marker='none',input_image_count=1,references=[ref])
+    js,wait,_=prepare(cockpit,[event])
+    wait("!!document.querySelector('.sent-notes')")
+    assert js("document.querySelector('.sent-notes').innerText").splitlines()==['1','Check here','Original']
+    assert not js("document.querySelector('.conversation-inline-image').offsetWidth")
+
+
+def test_accepted_ink_keeps_local_preview_without_placeholder(cockpit):
+    wire,_=pasted_wire('ink')
+    js,wait=_open_events(cockpit,[_event('before','Earlier')])
+    js("""(()=>{
+      const image=new File(['<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>'],
+        'local.svg',{type:'image/svg+xml'});
+      window.sendInk={name:'Example',attemptId:'ink-send',id:'ink-receipt',startedAt:Date.now(),
+        text:"""+json.dumps(wire)+""",attachments:[1,2].map(()=>({kind:'image',file:image}))};
+      document.dispatchEvent(new CustomEvent('oc:prompt-sending',{detail:sendInk}));
+    })()""")
+    wait("document.querySelector('.conversation-submission .sent-crop img')?.naturalWidth===16")
+    js("""document.dispatchEvent(new CustomEvent('oc:prompt-submitted',{detail:sendInk}));
+      const record="""+json.dumps(_event('received',wire))+""";
+      record.ts=new Date().toISOString();
+      OrreryConversationSource.Source.prototype.read=async()=>({mode:'cursor',after:'sent',events:[record]});
+      conversationView.refresh()""")
+    wait("document.querySelector('[data-event-id=received] .sent-crop img')?.naturalWidth===16")
+    assert 'Annotated image' not in js("document.querySelector('[data-event-id=received]').innerText")
+
+
+@pytest.mark.parametrize('case', ['area','ink','both','summary','two','point','legacy',
+                                  'missing','partial','partial-pair','document','file'])
+def test_pasted_cards(cockpit,case):
+    from test_conversation_inline_images import prepare
+    wire,count=pasted_wire(case)
+    refs=[dict(id=str(i)*32,label='Upload.png',kind='image',input_image=True,input_image_slot=i+1) for i in range(count)]
+    event=_event('notes',wire,input_images=True,input_image_marker='none',input_image_count=count,references=refs)
+    js,wait,_=prepare(cockpit,[event])
+    wait("!!document.querySelector('.sent-notes')")
+    text = js("document.querySelector('.sent-notes').parentElement.innerText")
+    assert not any(k in text for k in ('Note 1:', '[image:', 'pixels ', '/fixture/', 'Annotated page', '2913,', 'Read the handwritten')), text
+    assert 'Shot.png' not in text
+    if case=='document':
+        assert 'Keep this note' in text
+    if case in ('missing','partial','partial-pair'):
+        assert 'Annotated image' in text
+        assert not js("document.querySelector('.sent-crop')")
+        return
+    assert 'Annotated image' not in text
+    assert case not in ('area','point','both','summary','two','legacy') or 'Check here' in text
+    if case=='summary':
+        assert text.index('First words') < text.index('Check here')
+    assert js("document.querySelectorAll('.sent-notes details img').length")==1
+    assert js("document.querySelectorAll('.sent-crop').length")==count-(2 if case=='two' else 1)
+    assert js("document.querySelectorAll('.conversation-inline-images .conversation-inline-image').length")==int(case=='two')
+
+
 @pytest.mark.parametrize('count', [3, 4, 20])
 def test_sent_notes_disclosure(cockpit, count):
     names = ['field-notes-'*9+'guide.md', 'tides.md']
