@@ -512,6 +512,7 @@ class TmuxControlBridge:
         self.config = config
         self._incarnation = uuid.uuid4().hex
         self._approval_revisions: dict[str, int] = {}
+        self._queue_receipts = {}  # newest native tail per pane, never the prompt itself
         self._approval_layout_revision = 0
         self._approval_captures: dict[str, tuple[tuple[int, int], tuple | None, str | None, str | None]] = {}
         self._approval_observations: dict[asyncio.Future, str] = {}
@@ -1978,6 +1979,52 @@ class TmuxControlBridge:
                 self._abort_mobile_stream()
                 return 'unknown'
 
+    @staticmethod
+    def _queue_signature(view, process, incarnation, text):
+        # The bridge owns one session. Include the native queue in order,
+        # but keep only a digest of the terminal text.
+        scope = (incarnation, view.identity, process, view.editor, view.turn_marker,
+                 view.queue_rows, text)
+        return hashlib.sha256(repr(scope).encode()).digest()
+
+    @staticmethod
+    def _same_clock(start, view, since):
+        if start is None:
+            return view.turn_seconds is None
+        return (view.turn_seconds is not None and view.turn_seconds >= start
+                and abs(view.turn_seconds - start - (time.monotonic() - since)) < 1.5)
+
+    def _remember_tail(self, pane_id, before, view, process, text, diagnostics):
+        rows = view.queue_rows
+        if (not process or not rows or not view.empty or not view.has_output_generation
+                or not before.running or not (view.running or view.agy_queued_spinner)
+                or view.editor != 'codex' and len(rows) != 1
+                or view.editor != before.editor or rows[:-1] != before.queue_rows
+                or view.turn_marker != before.turn_marker or not view.native_queue_ready):
+            return
+        tail = rows[-1]
+        prefix = tail.removesuffix('…') if tail.endswith('…') else tail.removesuffix('...')
+        clipped = prefix != tail
+        if (not prefix or not text.startswith(prefix) or not clipped and text.rstrip(' ') != tail
+                or any(row.startswith(prefix) for row in rows[:-1])):
+            return
+        # A clipped prefix is not an identity. Only the very same tmux
+        # output generation witnessed on enqueue may stand in for it.
+        if len(self._queue_receipts) >= 64:
+            self._queue_receipts.pop(next(iter(self._queue_receipts)))
+        token = uuid.uuid4().hex
+        self._queue_receipts[pane_id] = (token, time.monotonic() + 180,
+            self._queue_signature(view, process, self._incarnation, text), view.key_state if clipped else None,
+            view.turn_seconds, time.monotonic())
+        diagnostics['queueId'] = token
+
+    def _proven_tail(self, pane_id, view, process, text, diagnostics):
+        stamp = self._queue_receipts.get(pane_id)
+        return (stamp and stamp[0] == (diagnostics or {}).get('queueId')
+                and time.monotonic() < stamp[1] and stamp[2] == self._queue_signature(view, process, self._incarnation, text)
+                and (stamp[3] is None or stamp[3] == view.key_state)
+                and self._same_clock(stamp[4], view, stamp[5]))
+
     async def submit_prompt(self, pane_id: str, text: str, *, diagnostics=None,
                             mode=None, valid=None) -> str:
         """Hold the host pane lock through visible paste, submit, and confirmation."""
@@ -2032,7 +2079,7 @@ class TmuxControlBridge:
         strict_mobile = bool(getattr(mobile_admission, 'strict_reverify', False))
         steer = mode == 'steer'
         native = mode in submission.QUEUE_MODES
-        if mode is not None and (not (steer or native) or not submission.plain_steer_text(text)):
+        if mode is not None and (not (steer or native) or not submission.composed_steer_text(text)):
             return outcome('refused', 'invalid-steer-input')
         one_line = submission.plain_steer_text(text)
         # A last word such as @name or :smile can open a completion that takes
@@ -2588,9 +2635,10 @@ class TmuxControlBridge:
                     return view
             return view
 
-        async def promote_native(before, process):
+        async def promote_native(before, process, recalled_text):
             nonlocal wrote
             claimed = False
+            observed = time.monotonic()
 
             def matches(view, *, recalled):
                 if (view is None or view.identity != before.identity or view.editor != before.editor
@@ -2598,9 +2646,11 @@ class TmuxControlBridge:
                         or view.selected or view.waiting or view.scrolled or view.mcp_preparing):
                     return False
                 if recalled:
-                    # The turn can end after the recall. Enter then starts a new one.
-                    return view.draft == text and view.queued_prompt != text
-                return view.empty and view.queued_prompt == text and (view.running or view.editor == 'agy')
+                    return (view.running and view.turn_marker == before.turn_marker
+                            and self._same_clock(before.turn_seconds, view, observed)
+                            and view.queue_rows == before.queue_rows[:-1]
+                            and submission.steer_draft_matches(view, recalled_text))
+                return view.empty and self._proven_tail(pane_id, view, process, text, diagnostics) and (view.running or view.editor == 'agy')
 
             async def effect(key, *, recalled=False):
                 nonlocal claimed, wrote
@@ -2625,8 +2675,10 @@ class TmuxControlBridge:
                     wrote = True
                     result = await complete_command()
                     if not result.ok or result.overflow:
+                        self._queue_receipts.pop(pane_id, None)
                         return 'unknown'
                     if result.lines != [submission.KEY_REFUSED]:
+                        self._queue_receipts.pop(pane_id, None)
                         return 'accepted'
                 return 'refused'
 
@@ -2635,7 +2687,10 @@ class TmuxControlBridge:
                 return result
             if before.editor != 'agy':
                 while time.monotonic() < deadline:
-                    if matches(await capture(), recalled=True):
+                    view = await capture()
+                    if view and not view.running:
+                        return 'unknown'
+                    if matches(view, recalled=True):
                         break
                     await asyncio.sleep(submission.POLL)
                 if await effect('C-m', recalled=True) != 'accepted':
@@ -2643,7 +2698,8 @@ class TmuxControlBridge:
             while time.monotonic() < deadline:
                 view = await capture()
                 if (view and view.identity == before.identity and view.editor == before.editor
-                        and view.empty and view.queued_prompt != text):
+                        and view.empty and view.queue_rows == before.queue_rows[:-1]
+                        and view.queued_prompt != text):
                     return 'accepted'
                 await asyncio.sleep(submission.POLL)
             return 'unknown'
@@ -2704,13 +2760,16 @@ class TmuxControlBridge:
                 if mode in {'queue-status', 'promote'}:
                     # Codex and dsh drop the space after a recalled prompt, so @name (or
                     # $skill in Codex) opens a completion and the text stays unsent.
-                    if (before.queued_prompt != text or not before.empty
+                    if (not before.queue_rows or not before.empty
                             or set({'codex': '@$', 'dsh': '@'}.get(before.editor, '')) & set(re.split(r'\s', text)[-1])):
                         return outcome('refused', 'native-queue-changed')
                     process = await asyncio.to_thread(submission.steer_process, before)
                     if process is None:
                         return outcome('refused', 'native-queue-changed')
-                    result = await promote_native(before, process)
+                    recalled_text = text
+                    if set('@$:\\') & set(re.split(r'\s', text)[-1]):
+                        text += ' '  # Match the completion separator added on enqueue.
+                    result = await promote_native(before, process, recalled_text)
                     return result if result == 'accepted' else outcome(result, 'native-queue-changed')
                 if text is not None and before.bash_mode:
                     # A paste into an empty shell editor would run as a command
@@ -2761,7 +2820,13 @@ class TmuxControlBridge:
 
                 key = 'C-m'
                 process = None
+                if mode == 'queue':
+                    self._queue_receipts.pop(pane_id, None)
+                    if diagnostics is not None and before.native_queue_ready:
+                        process = await asyncio.to_thread(submission.steer_process, before)
                 if steer:
+                    if '\n' in text and before.bracketed is not True:
+                        return outcome('refused', 'paste-unavailable')
                     process = await foreground(before)
                     key = submission.steer_key(before, process, '')
                     if key is None:
@@ -2802,6 +2867,8 @@ class TmuxControlBridge:
                             return outcome('refused', 'pane-changed')
                         if current.mcp_preparing:
                             return outcome('refused', 'antigravity-mcp-preparing')
+                        if (steer or native) and multiline and current.bracketed is not True:
+                            return outcome('refused', 'paste-unavailable')
                         if not current.allows_paste(text, operator=True):
                             return outcome('paste-unavailable' if multiline else 'refused', 'paste-unavailable')
                         if steer and (current.editor != before.editor or current.foreground_command != before.foreground_command
@@ -3083,6 +3150,8 @@ class TmuxControlBridge:
                             return outcome('unknown', 'pane-changed')
                         if confirmation.accepted(view):
                             accepted = True
+                            if mode == 'queue' and process:
+                                self._remember_tail(pane_id, before, view, process, text, diagnostics)
                             return 'accepted'
                     await asyncio.sleep(submission.POLL)
                 return outcome('unknown', 'enter-unconfirmed')
@@ -3270,7 +3339,7 @@ class TmuxControlBridge:
         if diagnostics is None:
             diagnostics = {}
         try:
-            validate_text(text, allow_newline=mode!='steer')
+            validate_text(text, allow_newline=True)
             if (not now < deadline <= now + TIMEOUT + .01 or not current()
                     or (submit_deadline is not None and (
                         mode is not None or not deadline <= submit_deadline <= now + COMMIT_TIMEOUT))):

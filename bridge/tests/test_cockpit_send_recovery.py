@@ -187,7 +187,7 @@ def test_attachment_loss_retries_queue_only(steer):
 
 
 def test_remote_steer_only_queues_after_matching_pre_paste_refusal():
-    run_node(functions('remoteQueueRequest', 'withReference', 'relayRemotePrompt',
+    run_node(functions('nativeQueueText', 'remoteQueueRequest', 'withReference', 'relayRemotePrompt',
                        constants=('NATIVE_QUEUE_PROGRAMS','queuedAfterSteer')) + r"""
     const trackPrompt=()=>({cancel(){}}),remoteRelayErrorMessage=code=>code,showToast=()=>{};
     const session={mode:'mobile_input',epoch:'e',choice:'c',revision:'r'};
@@ -269,6 +269,35 @@ def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
       else if(uncertain)assert.match(toasts.at(-1),/^Delivery unconfirmed for Alpha@host-b/);
       else assert.equal(toasts.at(-1),'remote:'+(state==='expired'?'expired':'input_unavailable'));
       assert.equal(Boolean(receipts[0].cancelled),!accepted);
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+
+def test_expanded_steer_only_commits_matching_peer_review():
+    run_node(functions('nativeQueueText', 'composedSteerText', 'withReference', 'relayRemotePrompt') + r"""
+    const target={choice:'c',revision:'r'},session={...target,mode:'mobile_input',epoch:'e',cap:{steer:true}};
+    const remoteTextRefusal=()=>'',trackPrompt=()=>({cancel(){}}),remoteRelayErrorMessage=()=> 'refused';
+    const uploadRemoteAttachments=async()=>['./.orrery-input-files/fixture.txt'];
+    (async()=>{
+      for(const state of ['legacy','refused','accepted']){
+        const calls=[];
+        global.fetch=async(url,opts)=>{
+          const op=url.split('/').pop(),body=JSON.parse(opts.body);
+          calls.push(op);
+          assert.equal(opts.headers['X-ORRERY-Mobile-Steer'],'2');
+          const proof={epoch:'e',intent:'i',mode:'steer',target};
+          if(op==='prepare'){
+            assert.equal(body.text,'Read\n\n  資料\n\n./.orrery-input-files/fixture.txt');
+            if(state==='legacy')return {ok:false,status:404,json:async()=>({})};
+            return {ok:true,json:async()=>({...proof,state:'prepared',text:body.text,confirmation:'x'})};
+          }
+          return {ok:true,json:async()=>({...proof,state,error:'steer-unavailable'})};
+        };
+        const result=await relayRemotePrompt({key:'Example',machine:'peer'},{
+          draft:'Read\r\n\r\n  資料',entries:[{}],wantsSteer:true,session,vocabulary:{program:'codex'},stillValid:()=>true});
+        assert.deepEqual(calls,state==='legacy'?['prepare']:['prepare','commit']);
+        assert.equal(result.ok,state==='accepted');
+      }
     })().catch(error=>{console.error(error);process.exitCode=1;});
     """)
 
@@ -424,7 +453,7 @@ def check_send_receipt(status, *, late_reader_mount=False, recipient_edits=None,
                            page, re.M | re.S).group()
     scenario = json.dumps(dict(status=status, lateReaderMount=late_reader_mount, recipientEdits=recipient_edits,
                                attachmentLoss=attachment_loss, steer=steer, converse=converse))
-    run_node(functions('nativeQueueText', 'trackPrompt', 'clearSentDraft', 'sameSteerTarget',
+    run_node(functions('composedSteerText', 'nativeQueueText', 'trackPrompt', 'clearSentDraft', 'sameSteerTarget',
                        'sendPreparedPrompt', constants=('NATIVE_QUEUE_PROGRAMS',))
              + f"\nconst {{status,lateReaderMount,recipientEdits,attachmentLoss,steer,converse}}={scenario};\n" + r"""
     const none=()=>{}, flags=new Set(), events=[], clip={}, socket={}, keepAddressees=none;

@@ -1010,6 +1010,7 @@ function placeCrops(box,tiles){
             item.queueHint=button.hidden;
             const state=row.querySelector('.conversation-submission-state');
             const text=item.queueHint?'Queued · check in Terminal':'Queued';
+            if(state)state.title=item.queueHint?"Can't verify which message will be sent.":'';
             if(state&&['queued','awaiting'].includes(row.dataset.state)&&state.textContent!==text)state.textContent=text;
           }
         }

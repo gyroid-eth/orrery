@@ -18370,17 +18370,20 @@ function steerBlockReason(target,draft=promptInput.value){
   }else if(targetProgram(target.session)==='agy'&&target.remoteTab?.agent?.agy_steer_available===false){
     return 'Current turn requires verified Antigravity send settings.';
   }
-  if(promptFiles.entries.length||promptFiles.pending)return 'Attachments require Queue (normal send).';
-  if(readerReply?.hasReference||globalThis.pinDeck&&composerPins(draft))return 'Reference Reply requires Queue (normal send).';
+  if(promptFiles.pending)return 'Wait for attachments to finish.';
+  if(promptRecipients.hasRemote())return 'Open the remote conversation to send to the current turn.';
   const text=draft.trim();
   if(/^[\x2f!$>]/u.test(text))return 'Current turn accepts plain text only. Commands and quotes require Queue.';
-  if(/[\r\n\p{Zl}\p{Zp}]/u.test(text))return 'Current turn accepts one line. Multiline drafts require Queue.';
-  if(/[\p{Cc}\p{Cf}\p{Cs}]/u.test(text))return 'Current turn cannot send drafts with control or invisible formatting characters.';
+  if(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(draft.replace(/\r?\n/gu,'')))return 'Current turn cannot send drafts with control or invisible formatting characters.';
   if(new TextEncoder().encode(text).length>4096)return 'Current turn accepts up to 4,096 bytes.';
   return '';
 }
 function availableSteerTarget(target=workingSteerTarget(),draft=promptInput.value){
-  return target&&draft.trim()&&!steerBlockReason(target,draft)?target:null;
+  return target&&(draft.trim()||promptFiles.entries.length||readerReply?.hasReference||composerPins(draft))&&!steerBlockReason(target,draft)?target:null;
+}
+function composedSteerText(text){
+  return Boolean(text.trim()&&!/^[\/!$>]/u.test(text.trimStart())&&
+    !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text.replace(/\n/gu,''))&&new TextEncoder().encode(text).length<=4096);
 }
 function nativeQueueText(text){
   return Boolean(text&&text===text.trim()&&!/^[\x2f!$>]|[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)
@@ -18474,7 +18477,7 @@ function addresseesFor(draft,parties,entries){
 
 function receiveComposerAck(message){
   const pending=composerAcks.get(message.id);
-  if(pending?.paneId===message.paneId){pending.done(message.status,message.reason,message.detail);return;}
+  if(pending?.paneId===message.paneId){pending.done(message.status,message.reason,message.detail,message.queueId);return;}
   const late=lateAcks.get(message.id);
   if(late?.paneId===message.paneId)late.done(message.status,message.reason,message.detail);
 }
@@ -18616,6 +18619,7 @@ const STEER_DETAIL_WORDING={
   'paste-mode':'the terminal cannot confirm paste safely',
   'draft-present':'the message box already has text',
   'draft-hidden':'the terminal did not show the whole draft',
+  'agy-reopen':'Reopen this agent to enable Steer',
   'agy-proof':'Antigravity send settings are not verified',
   'agy-version':'this Antigravity version does not support current-turn messages',
   'editor-unsupported':'this editor cannot take a current-turn message',
@@ -18670,10 +18674,10 @@ function requestComposerInput(target,message,onLate=null){
     // can be told why a send did not happen without reading a log.
     const answer=(status,reason,detail)=>({status:report(status),reason:typeof reason==='string'&&reason?reason:null,
       detail:typeof detail==='string'&&detail?detail:null});
-    const done=(status,reason,detail)=>{
+    const done=(status,reason,detail,queueId)=>{
       clearTimeout(timer);clearTimeout(expiry);
       composerAcks.delete(id);lateAcks.delete(id);
-      resolve(answer(status,reason,detail));
+      resolve({...answer(status,reason,detail),queueId});
     };
     const timeout=message.type==='submit-prompt'&&targetProgram(target.session)==='agy'?32000:6500;
     timer=setTimeout(()=>{
@@ -18939,7 +18943,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         const largeNoteTargetReady=()=>{
           const row=currentAgentNamed(target?.session);
           return localDocumentNotesOrigin()&&!activeRemoteTab()&&!promptRecipients.hasRemote()&&
-            row?.running===true&&row.act_state==='wait'&&!readerApproval?.waiting?.().has(row.name);
+            row?.running===true&&row.act_state===(steerTarget?'work':'wait')&&!readerApproval?.waiting?.().has(row.name);
         };
         if(!target){
           const changed=socket!==connection||!sameRecipient(record);
@@ -18984,13 +18988,13 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           }catch(error){problem=error.message;continue;}
         }
         const regionValid=()=>deliveryReader===readerReply&&valid()&&largeNoteTargetReady();
-        if(pdfRegionPreflight&&(!options.fromDocumentNoteButton||records.length!==1||steerTarget||
+        if(pdfRegionPreflight&&(!options.fromDocumentNoteButton||records.length!==1||
            !regionValid()||!await pdfRegionPreflight(regionValid)||!regionValid())){
           problem='The PDF version or original terminal could not be verified. Draft kept.';continue;
         }
         let cropPaths=[],cropQuotes=null,inkTicket=desktopPlan?.inkTicket;
         if(imageRegionPreflight){
-          if(!options.fromDocumentNoteButton||records.length!==1||steerTarget||!regionValid()){
+          if(!options.fromDocumentNoteButton||records.length!==1||!regionValid()){
             problem='The image version changed or the original terminal could not be verified. Draft kept.';continue;
           }
           const uploadCrop=list=>OrreryPromptAttachments.upload(
@@ -19012,7 +19016,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         const manualSend=!options.voice&&!options.sticker;
         const hasPendingCommentFiles=!desktopPlan?.textOnly&&manualSend&&deliveryReader===readerReply&&deliveryReader?.hasNoteAttachments===true;
         if(hasPendingCommentFiles){
-          const refusal=steerTarget||records.length!==1||!ownsDraft()||!localDocumentNotesOrigin()||activeRemoteTab()
+          const refusal=records.length!==1||!ownsDraft()||!localDocumentNotesOrigin()||activeRemoteTab()
             ?'Comment attachments require their original local conversation terminal. Draft kept.'
             :deliveryReader.checkNoteAttachments(target,records.map(r=>r.name));
           if(refusal){
@@ -19066,7 +19070,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(useNoteAttachment){
           // A generated packet is not a user attachment. Keep the original draft
           // snapshot and write only after the same local reader/pane rechecks.
-          if(!documentNotes||!options.fromDocumentNoteButton||records.length!==1||entries.length||steerTarget||
+          if(!documentNotes||!options.fromDocumentNoteButton||records.length!==1||entries.length||
             !documentNotesSendable(effectiveDocumentQuote,record.draft)||!valid()||!largeNoteTargetReady()){
             problem='Large document notes need their original idle local terminal. Draft kept.';continue;
           }
@@ -19127,7 +19131,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         const body=[record.draft,references].filter(Boolean).join('\n\n');
         // The chooser leaves a space for arguments. A bare command should reach
         // the terminal without it so the terminal can show its matching picker.
-        const inline=effectiveDocumentQuote&&!useNoteAttachment&&!steerTarget&&typeof effectiveDesktopPlan?.inline==='string'?
+        const inline=effectiveDocumentQuote&&!useNoteAttachment&&typeof effectiveDesktopPlan?.inline==='string'?
           (cropPaths.length||notePaths.length?effectiveDesktopPlan.inline+'\n\n'+references:effectiveDesktopPlan.inline):null;
         const formatted=effectiveDocumentQuote&&!useNoteAttachment&&inline===null?OrreryConversationDocument.formatQuote(effectiveDocumentQuote,body):null;
         if(effectiveDocumentQuote&&!useNoteAttachment&&inline===null&&!formatted){problem='The quote and input do not fit';continue;}
@@ -19159,6 +19163,12 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           }catch(error){
             problem=error.message;continue;
           }
+        }
+        const expanded=!!(entries.length||documentQuote||deliveryReader?.hasReference||inkTicket||!nativeQueueText(text));
+        if(steerTarget){
+          text=text.replace(/\r\n/gu,'\n');
+          if(/^[/>]/u.test(text.trimStart())&&(allPaths.length||documentQuote||deliveryReader?.hasReference))text='Review:\n'+text;
+          if(!composedSteerText(text)){problem='Current turn needs a safe message within 4,096 bytes. Draft kept.';continue;}
         }
         const textOnly=desktopPlan?.textOnly;
         if(textOnly&&(!textOnly.current()||!(options.pinReader?pinsReady():regionValid()))){
@@ -19192,13 +19202,14 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         const message={type:steerTarget?'steer-prompt':'submit-prompt',data:text,inkTicket};
         const native=NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program);
         if(!options.converse&&!steerTarget&&records.length===1&&native&&currentAgentNamed(target.session)?.act_state==='work'){
-          if(nativeQueueText(text))message.mode='queue';
+          if(composedSteerText(text))message.mode='queue';
           else queueHint=!entries.length&&!text.startsWith('/');
         }
+        if(expanded&&(steerTarget||message.mode))message.steerVersion=2;
         let reply=await requestComposerInput(target,message,onLate);
         // Only this refusal is issued before the paste. A state change can
         // also be reported after a paste, even after clearing the draft.
-        if(steerTarget&&reply.status==='refused'&&reply.reason==='steer-unavailable'&&reply.detail&&
+        if(steerTarget&&!expanded&&reply.detail!=='agy-reopen'&&reply.status==='refused'&&reply.reason==='steer-unavailable'&&reply.detail&&
            (record.vocabulary.program!=='hermes'||reply.detail==='turn-ended')&&
            (reply.detail==='turn-ended'?sameTarget()&&sameSteerTarget(steerTarget,captureComposerTarget(target.paneId)):valid())&&
            (!manageDraft||ownsDraft())&&!pendingAgentAction(target.session)&&!readerApproval?.question(target)){
@@ -19218,8 +19229,9 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(status==='accepted'&&inkTicket)window.dispatchEvent(new CustomEvent('ink-taken',{detail:inkTicket}));
         if(status==='accepted'&&!textOnly&&imageRegionPreflight)imageRegionPreflight.markSent?.();
         if(status==='accepted'&&message.mode==='queue')queueAction=async mode=>{
-          if(socket!==target.socket||!sameSteerTarget(target,captureComposerTarget(target.paneId)))return 'refused';
-          return (await requestComposerInput(target,{type:'submit-prompt',mode,data:text})).status;
+          if(!reply.queueId||socket!==target.socket||!sameSteerTarget(target,captureComposerTarget(target.paneId)))return 'refused';
+          const check=await requestComposerInput(target,{type:'submit-prompt',mode,data:text,queueId:reply.queueId,...(expanded?{steerVersion:2}:{})});
+          return check.queueId===reply.queueId?check.status:'refused';
         };
         if(status==='completion-mismatch'){
           status='refused';problem='Terminal selected a different slash command';
@@ -20292,10 +20304,10 @@ async function uploadRemoteAttachments(tab,entries,session,signal=undefined,curr
   for(const entry of entries)paths.push(await save(entry,fetch));
   return paths;
 }
-function remoteQueueRequest(base,session,action,text){
+function remoteQueueRequest(base,session,action,text,queueId){
   const {epoch,choice,revision}=session;
-  const body=action==='capability'?{epoch,action}:{epoch,action,choice,revision,text};
-  return fetch(base+'/view/terminal/queue',{method:'POST',headers:{'Content-Type':'application/json'},
+  const body=action==='capability'?{epoch,action}:{epoch,action,choice,revision,text,queueId};
+  return fetch(base+'/view/terminal/queue',{method:'POST',headers:{'Content-Type':'application/json','X-ORRERY-Mobile-Steer':'2'},
     cache:'no-store',body:JSON.stringify(body)});
 }
 async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previewEntries=entries,wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null,stickerGuard=null,signal=null}={}){
@@ -20320,10 +20332,17 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previe
     const claude=vocab.program==='claude';
     // Close Claude's @file picker before Enter, including absolute mobile paths.
     const references=paths.map(path=>(claude?'@':'')+path).join('\n')+(claude&&paths.length?' ':'');
-    const rawBody=[wantsSteer?draft.trim():draft,references].filter(Boolean).join('\n\n');
+    const rawBody=[draft,references].filter(Boolean).join('\n\n');
     const formatted=documentQuote?OrreryConversationDocument.formatQuote(documentQuote,rawBody):null;
     if(documentQuote&&!formatted)throw new Error('The quote and input do not fit');
-    const bodyText=formatted?formatted.prefix+rawBody:withReference(referencePrefix,rawBody).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
+    let bodyText=formatted?formatted.prefix+rawBody:withReference(referencePrefix,rawBody).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
+    const expanded=wantsSteer&&!!(entries.length||referencePrefix||documentQuote||active.pins||!nativeQueueText(bodyText));
+    if(wantsSteer&&expanded){
+      if(active.mode!=='mobile_input'||active.cap?.steer!==true)throw Error('Update the remote terminal for this message. Draft kept.');
+      bodyText=bodyText.replace(/\r\n/gu,'\n');
+      if(/^[/>]/u.test(bodyText.trimStart()))bodyText='Review:\n'+bodyText;
+      if(!composedSteerText(bodyText))throw Error('Current turn requires a safe message within 4,096 bytes. Draft kept.');
+    }
     const displayText=formatted?formatted.prefix+draft:withReference(referencePrefix,draft);
     if(paths.length)checkQuoteSize(bodyText);
     if(validateLines){
@@ -20335,10 +20354,10 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previe
     checkRecipient();
     receipt=trackPrompt({session:tab.key},bodyText,displayText,previewEntries,true,readReply);
     const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
-    const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{};
+    const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':expanded?'2':'1'}:{};
     const jsonHeaders={'Content-Type':'application/json',...steerHeaders};
     const queueCandidate=allowQueue&&!wantsSteer&&active.mode==='mobile_input'&&NATIVE_QUEUE_PROGRAMS.has(vocab.program)
-      &&tab.agent?.act_state==='work'&&nativeQueueText(bodyText);
+      &&tab.agent?.act_state==='work'&&composedSteerText(bodyText);
     const capability=queueCandidate&&await remoteQueueRequest(base,active,'capability')
       .then(result=>result.ok?result.json():null).catch(()=>null);
     let reviewedIntent=null;
@@ -20350,11 +20369,12 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previe
       let queueSession=active;
       queueAction=async action=>{
         try{
+          if(!payload?.queueId)return 'refused';
           if(queueSession.expiresAt<=Date.now()+1500)queueSession=await acquireRemoteTerminalSession(tab);
           if(queueSession.epoch!==active.epoch||queueSession.revision!==active.revision)return 'refused';
-          const result=await remoteQueueRequest(base,queueSession,action,bodyText);
+          const result=await remoteQueueRequest(base,queueSession,action,bodyText,payload?.queueId);
           if(!result.ok)return result.status>=500?'unknown':'refused';
-          return (await result.json()).state;
+          const check=await result.json();return check.queueId===payload?.queueId?check.state:'refused';
         }catch(_){return 'unknown';}
       };
     }
@@ -20374,6 +20394,10 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previe
          (identity&&prepPayload.mode!==(wantsSteer?'steer':undefined))||
          prepPayload.target?.choice!==active.choice||prepPayload.target.revision!==active.revision||
          !matchesPeerTarget(tab,active,prepPayload.target)))throw Error('Peer preparation refused');
+      if(wantsSteer&&expanded&&(!prepRes.ok||prepPayload?.state!=='prepared'||!prepPayload.confirmation||
+         prepPayload.mode!=='steer'||prepPayload.text!==bodyText||prepPayload.epoch!==active.epoch||
+         prepPayload.target?.choice!==active.choice||prepPayload.target.revision!==active.revision))
+        throw Error('Could not verify expanded Steer on this computer. Update the remote terminal. Draft kept.');
       if(prepRes.status===404){
         const op=wantsSteer?'steer':'commit';
         committed=true;
@@ -20406,7 +20430,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previe
       throw error;
     });
     // Legacy direct replies have no intent or target proof. Never resend them.
-    if(wantsSteer&&reviewedIntent&&response.ok&&payload?.state==='refused'&&payload.mode==='steer'&&
+    if(wantsSteer&&!expanded&&reviewedIntent&&response.ok&&payload?.state==='refused'&&payload.mode==='steer'&&
        payload.epoch===active.epoch&&payload.intent===reviewedIntent&&payload.target?.choice===active.choice&&
        payload.target.revision===active.revision&&['steer-unavailable','steer-turn-ended'].includes(payload.error)&&
        (vocab.program!=='hermes'||payload.error==='steer-turn-ended')&&
@@ -20419,7 +20443,9 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previe
     }
     responseReceived=true;
     const state=payload?.state;
-    if(identity&&wantsSteer&&state==='accepted'&&payload.mode!=='steer'&&fallback===null)
+    if((identity||expanded)&&wantsSteer&&state==='accepted'&&fallback===null&&
+       (payload.mode!=='steer'||payload.intent!==reviewedIntent||payload.epoch!==active.epoch||
+        payload.target?.choice!==active.choice||payload.target.revision!==active.revision))
       throw Object.assign(Error('Peer mode unconfirmed'),{uncertain:true});
     if(!response.ok||payload?.ok===false||state!=='accepted'){
       const code=payload?.error||state||(response.status===503?'mobile_relay_unavailable':'refused');
@@ -20428,7 +20454,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previe
       // A legacy refusal without a reason cannot prove that paste was skipped.
       const uncertain=!refused&&!drafted&&state!=='expired'&&state!=='cancelled'&&
         (response.ok||response.status>=500||state==='unknown'||state==='refused');
-      const message=uncertain&&state==='refused'?'The peer returned no delivery reason. Check the terminal.':
+      const message=code==='steer-reopen'?'Reopen this agent to enable Steer.':uncertain&&state==='refused'?'The peer returned no delivery reason. Check the terminal.':
         remoteRelayErrorMessage(code,response.status,tab,payload);
       throw Object.assign(new Error(message),
         {code,status:response.status,refused,uncertain,drafted});
@@ -20898,7 +20924,7 @@ async function pinMessage(reader,quote,summary,entries,current,upload,cropPrevie
   return tab?text:{inline:text,inkTicket:crops?.inkTicket};
 }
 const peerPinRetry='Not sent. Check the original agent and try again. Draft kept.';
-async function sendPeerPins(tab,reader,quote,summary,entries,valid,onText){
+async function sendPeerPins(tab,reader,quote,summary,entries,valid,onText,wantsSteer){
   const identity=voicePeerIdentity(tab,true),owner=window.imageReadOwner();
   const current=()=>{
     const now=voicePeerIdentity(tab,true);
@@ -20909,7 +20935,7 @@ async function sendPeerPins(tab,reader,quote,summary,entries,valid,onText){
   promptBusy=true;promptCard.refresh();
   let relaying=false;
   try{
-    const session=await acquireRemoteTerminalSession(tab,false,undefined,{identity,pins:true});
+    const session=await acquireRemoteTerminalSession(tab,wantsSteer,undefined,{identity,pins:true});
     const upload=files=>uploadRemoteAttachments(tab,files,session,undefined,current);
     const cropPreviews=[];
     let withoutImages=false;
@@ -20919,7 +20945,7 @@ async function sendPeerPins(tab,reader,quote,summary,entries,valid,onText){
     if(!current())return 'refused';
     relaying=true;
     const result=await relayRemotePrompt(tab,{draft:text,
-      session,identity,allowQueue:true,previewEntries:withoutImages?[]:[...entries,...cropPreviews],stillValid:current,validateLines:false});
+      session,identity,wantsSteer,allowQueue:true,previewEntries:withoutImages?[]:[...entries,...cropPreviews],stillValid:current,validateLines:false});
     if(!result.ok){
       const uncertain=result.lost||result.drafted;
       showToast(!uncertain&&!current()?peerPinRetry:result.message,true);
@@ -20959,7 +20985,7 @@ function finishPinBatch(parties,results){
   if(uncertain)return 'unknown';
   return sent.size===parties.length?'accepted':'refused';
 }
-async function sendPins(reader,draft,entries,valid,onPinLate,onText){
+async function sendPins(reader,draft,entries,valid,onPinLate,onText,steerTarget){
   const documentQuote=reader.document,name=documentQuote.agent,target=namedComposerTarget(name);
   const refuse=message=>{showToast(message,true);return 'refused';};
   if(promptBusy||!valid()||activeSession()!==name||!canAddDocumentNotes(name))return refuse('Wait for the original conversation.');
@@ -20981,13 +21007,13 @@ async function sendPins(reader,draft,entries,valid,onPinLate,onText){
     const unavailable=records.filter(record=>!sameRecipient(record,record.target)||
       modelSwitch.holds(record.name)||modelSwitch.switching(record.name));
     if(unavailable.length)return refuse('Check recipients: '+unavailable.map(r=>r.name).join(', ')+'. Draft kept.');
-    const results=await sendPreparedPrompt(records,draft,text=>text,valid,entries,true,documentQuote,null,
+    const results=await sendPreparedPrompt(records,draft,text=>text,valid,entries,true,documentQuote,steerTarget,
       {manageDraft:false,pinReader:reader,onText});
     return finishPinBatch(parties,results||[]);
   }
-  if(activeRemoteTab())return sendPeerPins(activeRemoteTab(),reader,documentQuote,draft,entries,valid,onText);
+  if(activeRemoteTab())return sendPeerPins(activeRemoteTab(),reader,documentQuote,draft,entries,valid,onText,!!steerTarget);
   const record={name,target,singlePane:true,vocabulary:composerVocabulary(name),draft};
-  const results=await sendPreparedPrompt([record],draft,text=>text,valid,entries,false,documentQuote,null,
+  const results=await sendPreparedPrompt([record],draft,text=>text,valid,entries,false,documentQuote,steerTarget,
     {manageDraft:false,pinReader:reader,onPinLate,onText});
   return results?.[0]?.status||'unknown';
 }
@@ -21003,11 +21029,11 @@ function sendPrompt(opts={}){
   const pdfRegionPreflight=readerReply?.capturePdfRegionPreflight?.();
   const imageRegionPreflight=readerReply?.captureImageRegionPreflight?.();
   if(imageRegionPreflight&&(!canAddDocumentNotes(documentQuote?.agent)||!documentNotes||opts.fromSendButton!==true||
-     opts.delivery||selectedSteerTarget||!documentNotesReady(documentQuote))){
+     !documentNotesReady(documentQuote))){
     showToast('Choose Send in the original local Reader after adding each image instruction. Draft kept.',true);return;
   }
   if(pdfRegionPreflight&&(!canStagePdfRegions(documentQuote?.agent)||!documentNotes||opts.fromSendButton!==true||
-     opts.delivery||selectedSteerTarget||!documentNotesReady(documentQuote))){
+     !documentNotesReady(documentQuote))){
     showToast('Choose Send in the original local Reader after adding each instruction. Draft kept.',true);return;
   }
   const lostQuotes=readerReply?.lostQuotes;
@@ -21070,16 +21096,17 @@ function sendPrompt(opts={}){
   const hasCommentFiles=readerReply?.hasNoteAttachments===true;
   if(hasCommentFiles){
     const rawNames=mixed?localParties.map(party=>party.name).filter(Boolean):promptRecipients.names;
-    const rawWantsSteer=opts.delivery==='steer'||(!opts.delivery&&Boolean(selectedSteerTarget));
     const rawTarget=rawNames.length===1?namedComposerTarget(rawNames[0]):captureComposerTarget();
-    const ownerRefusal=switching||synthetic||remoteParties.length||!localDocumentNotesOrigin()||activeRemoteTab()||rawWantsSteer||rawNames.length>1
-      ?'Comment attachments require their original local conversation terminal without model switch, steer, or other recipients. Draft kept.'
+    const ownerRefusal=switching||synthetic||remoteParties.length||!localDocumentNotesOrigin()||activeRemoteTab()||rawNames.length>1
+      ?'Comment attachments require their original local conversation terminal without model switch or other recipients. Draft kept.'
       :readerReply.checkNoteAttachments(rawTarget,rawNames);
     if(ownerRefusal){showToast(ownerRefusal,true);return;}
   }
   if(pins){
-    if(opts.delivery==='steer'||(!opts.delivery&&selectedSteerTarget)){
-      showToast('Document notes require Queue (normal send).',true);return;
+    const wantsSteer=opts.delivery==='steer'||(!opts.delivery&&selectedSteerTarget);
+    const steerTarget=wantsSteer?availableSteerTarget():null;
+    if(wantsSteer&&!sameSteerTarget(steerTarget,opts.expectedSteerTarget||selectedSteerTarget||steerTarget)){
+      showToast('Current turn is no longer available',true);return;
     }
     const replyVersion=readerReply?.version,recipientVersion=promptRecipientRevision,revision=promptDraftRevision;
     if(readerReply?.hasComment){
@@ -21092,7 +21119,8 @@ function sendPrompt(opts={}){
     const sentComments=readerReply?.messages;
     return pins.submit((reader,text,files,valid,late,onText)=>sendPins(reader,text,files,
       ()=>valid()&&readerReply?.version===replyVersion&&recipientVersion===promptRecipientRevision&&
-        promptInput.value===text&&promptDraftRevision===revision&&composerPins(text)===pins,late,onText),
+        promptInput.value===text&&promptDraftRevision===revision&&composerPins(text)===pins&&
+        (!steerTarget||sameSteerTarget(steerTarget,availableSteerTarget())),late,onText,steerTarget),
       ()=>readerReply?.clearSentMessages(sentComments));
   }
   if(switching){
@@ -21181,13 +21209,13 @@ function sendPrompt(opts={}){
   if(documentQuote&&!(documentNotes?desktopDocumentPlan:OrreryConversationDocument.formatQuote(documentQuote,draft))){
     showToast('The quote and input do not fit. Draft kept.',true);return;
   }
-  if(desktopDocumentPlan?.expanded&&(!opts.fromSendButton&&!opts.fromEnter||wantsSteer||opts.delivery)){
+  if(desktopDocumentPlan?.expanded&&(!opts.fromSendButton&&!opts.fromEnter)){
     showToast(desktopDocumentPlan.mode==='attachment'?'Choose Send to share these notes as one text file.':
       'Choose Send for these notes.',true);return;
   }
   const records=(names.length?names:[target.session]).map(name=>({
     ...promptRecipientPins.get(name),name,target:names.length?namedComposerTarget(name):target,singlePane:!names.length,
-    vocabulary:composerVocabulary(name),draft:steerTarget?draft.trim():draft,
+    vocabulary:composerVocabulary(name),draft,
   }));
   const verdicts=opts.bypassGuard||documentQuote?[]:records.map(record=>inspectPrompt(draft,record.vocabulary));
   const problem=verdicts.find(Boolean);
@@ -21495,7 +21523,7 @@ function choosePromptDelivery(delivery){
   closePromptSendMenu();
   if(!matches||promptBusy){promptCard.refresh();return;}
   promptInput.focus({preventScroll:true});
-  if(composerSendMode==='one-shot'&&(promptInput.value.trim()||composerPins(promptInput.value)))sendPrompt({delivery,expectedSteerTarget:target});
+  if(composerSendMode==='one-shot'&&(promptInput.value.trim()||promptFiles.entries.length||readerReply?.hasReference||composerPins(promptInput.value)))sendPrompt({delivery,expectedSteerTarget:target,fromSendButton:true});
   else{selectedSteerTarget=delivery==='steer'?target:null;promptCard.refresh();}
 }
 promptSendQueue.addEventListener('click',()=>choosePromptDelivery('queue'));

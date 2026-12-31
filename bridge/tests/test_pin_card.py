@@ -1030,11 +1030,11 @@ def test_one_composer_steer(staged):
          return true};
        note();summary('Now');promptCard.refresh()""")
     js.press('#promptSendOptions')
-    assert js("promptSendCurrent.disabled")
-    js.press()
-    wait("packets.some(p=>p.type==='submit-prompt')")
-    assert js("packets.some(p=>p.mode==='queue'&&p.data.includes('Note 1: File:'))")
-    assert not js("packets.some(p=>p.type==='steer-prompt')")
+    assert js("!promptSendCurrent.disabled")
+    js.press('#promptSendCurrent')
+    wait("packets.some(p=>p.type==='steer-prompt')")
+    assert js("packets.some(p=>p.steerVersion===2&&p.data.includes('Note 1: File:'))")
+    assert not js("packets.some(p=>p.type==='submit-prompt')")
 
 def test_fold_keeps_composer(staged):
     js,wait,client=staged
@@ -1257,7 +1257,7 @@ def test_review_last_pin_plain_text(staged):
     assert js("packets.find(p=>p.type==='submit-prompt').data")=='Plain'
 
 
-def test_review_note_file_queue_only(staged):
+def test_review_note_file_can_steer(staged):
     js,wait,_=staged
     js("""socket={readyState:WebSocket.OPEN};sessionGroups.get(activeSession()).incarnation='a'.repeat(32);
         currentAgents[0].act_state='work';
@@ -1266,7 +1266,7 @@ def test_review_note_file_queue_only(staged):
           attachments:[{name:'chart.png',kind:'image',extension:'png',file:new File(['abc'],'chart.png')}]},null,{append:true});
         summary('Now');promptCard.refresh()""")
     js.press('#promptSendOptions')
-    assert js("promptSendCurrent.disabled&&promptSendOptions.dataset.tip.includes('Queue')"), js("[promptSendCurrent.disabled,promptSendOptions.outerHTML,toastEl.textContent]")
+    assert js("!promptSendCurrent.disabled")
     assert not js("packets.some(p=>p.type==='steer-prompt')")
 
 

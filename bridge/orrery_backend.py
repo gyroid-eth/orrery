@@ -2149,19 +2149,27 @@ class SessionBridgeManager:
             diagnostics = {'reason': 'target-or-prompt-invalid'}
             receipts = None
             if mode is not None:
-                from pane_submission import plain_steer_text
+                from pane_submission import plain_steer_text, composed_steer_text
 
                 fields = {'type', 'paneId', 'session', 'incarnation', 'inputAck', 'data',
                           'mail_instance_id', 'mail_agent_id'}
                 if not steer:
                     fields.add('mode')
+                validate = plain_steer_text
+                if payload.get('steerVersion') == 2:
+                    fields.add('steerVersion')
+                    validate = composed_steer_text
+                    if isinstance(data, str):
+                        data = data.replace('\r\n', '\n')
+                if mode in ('queue-status', 'promote') and isinstance(payload.get('queueId'), str) and re.fullmatch('[0-9a-f]{32}', payload['queueId']):
+                    fields.add('queueId')
                 if (ink is not None and mode in ('queue-status', 'promote')
                         or set(payload) - fields or payload.get('session') != session
-                        or payload.get('incarnation') != bridge._incarnation or not plain_steer_text(data)):
+                        or payload.get('incarnation') != bridge._incarnation or not validate(data)):
                     await peer.send_json(dict(type='input-ack', id=ack, paneId=pane_id,
                                               status='refused', reason='invalid-steer-input'))
                     return
-                fingerprint = (mode, session, pane_id, bridge._incarnation, hashlib.sha256(data.encode('utf-8')).digest())
+                fingerprint = (mode, session, pane_id, payload.get("queueId"), bridge._incarnation, hashlib.sha256(data.encode('utf-8')).digest())
                 if mode != 'queue-status':
                     receipts = self._steer_receipts.setdefault(id(peer), {})
             if receipts is not None:
@@ -2192,6 +2200,8 @@ class SessionBridgeManager:
                 options = {'diagnostics': diagnostics, 'valid': current} if submit else {} if interrupt else {'acknowledge': True}
                 if mode is not None:
                     options['mode'] = mode
+                    if mode in ('queue-status', 'promote'):
+                        diagnostics['queueId'] = payload.get('queueId')
                 try:
                     if ink is not None:
                         if self.ink_store is None:
@@ -2216,6 +2226,8 @@ class SessionBridgeManager:
             # operator needs the same reason the log keeps.
             if reason and isinstance(reason, str):
                 ack_payload['reason'] = reason[:64]
+            if diagnostics.get('queueId') and status == 'accepted':
+                ack_payload['queueId'] = diagnostics['queueId']
             if detail:
                 ack_payload['detail'] = detail
             if receipts is not None:
