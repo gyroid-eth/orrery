@@ -323,10 +323,11 @@ def test_legacy_my_browser_notice_follows_the_selected_browser_mode():
     functions = '\n'.join(
         re.search(rf'^function {name}\([^\n]*\)\{{.*?^\}}', source, re.M | re.S).group()
         for name in ('defaultSpawnBrowserMode', 'spawnBrowserBlocked', 'personalBrowserReason',
-                     'egoChoiceNotice', 'updateSpawnAvailability')
+                     'egoChoiceNotice', 'spawnTreeNeedsSelection', 'updateSpawnAvailability')
     )
     result = node(functions + '''
       const selProvider='claude',selModel='fixture',selHarness='claude-code';
+      const spawnLaunchTree=null;
       const modes=['off','temporary','personal','ego'];
       const personal={reason:'Chrome requires approval.',unavailable:false};
       const SpawnPicker={harnesses:()=>[{id:selHarness,available:true}],harnessKey:id=>id};
