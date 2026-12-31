@@ -500,6 +500,11 @@ def test_wheel_keyboard(pdf_edit):
     assert js("!document.querySelector('.conversation-preview').hidden")
 
 
+def load_ink(js):
+    js("(async()=>{if(!window.OrreryInk)await new Promise((done,fail)=>{const s=document.createElement('script');"
+       "s.src='conversation_ink.js';s.onload=done;s.onerror=fail;document.head.append(s)})})()")
+
+
 def test_pen_memory(cockpit):
     js, *_ = cockpit
     js("(async()=>{if(!window.OrreryInk)await new Promise((done,fail)=>{const s=document.createElement('script');"
@@ -519,6 +524,214 @@ def test_pen_memory(cockpit):
       return [mount(JSON.stringify({brush:pens[0],pens,recent:[pens[1]]})),mount('{"brush":{"type":7},"pens":[1,2,3],"recent":4}'),mount('broken')]
     })()""")
     assert state == [['Pen', '9', '80', '#e25276'], ['Pen', '4', '100', '#d42d43'], ['Pen', '4', '100', '#d42d43']]
+
+
+@pytest.mark.parametrize('tool', ['Pen', 'Marker', 'Brush', 'Loop', 'Erase'])
+def test_pen_remembers_last_tool(cockpit, tool):
+    js, *_ = cockpit
+    load_ink(js)
+    other = 'Marker' if tool == 'Pen' else 'Pen'
+    assert js(f"""(()=>{{
+      const ink={{
+        open(){{
+          this.host=document.createElement('div');this.host.className='ink-persist-host'
+          this.host.style.cssText='position:fixed;inset:0;z-index:99999';document.body.append(this.host)
+          this.life=new AbortController()
+          this.api=OrreryInk.mount({{host:this.host,scroller:this.host,signal:this.life.signal,draft:{{find(){{}}}},ready:()=>true}})
+          this.api.show(true);this.q('[data-ink=bead]').click()
+        }},
+        q(selector){{return this.host.querySelector(selector)}},
+        pick(id){{
+          if(this.q('.ink-wheel').classList.contains('pw-shut'))this.q('[data-ink=bead]').click()
+          if(this.held()!==id)this.q('[data-ink='+id+']').click()
+        }},
+        held(){{return this.q('.pw-tool[aria-pressed=true]').dataset.ink}},
+        close(){{this.life.abort();this.host.remove()}}
+      }};
+      ink.open()
+      ink.pick({json.dumps(other)})
+      ink.pick({json.dumps(tool)})
+      const picked=ink.held()
+      ink.api.show(false);ink.api.show(true)
+      const same=ink.held()
+      ink.api.clear();ink.api.show(false);ink.api.show(true)
+      const switched=ink.held()
+      ink.close()
+      ink.open()
+      const fresh=ink.held()
+      const stored=JSON.parse(localStorage.getItem('orrery.pen.v1')).tool
+      ink.close()
+      return [picked,same,switched,fresh,stored]
+    }})()""") == [tool, tool, tool, tool, tool]
+
+
+def test_pen_remembers_per_tool_settings_and_recent(cockpit):
+    js, *_ = cockpit
+    load_ink(js)
+    result = js("""(()=>{
+      const tools=['Pen','Marker','Brush']
+      const mount=()=>{
+        const host=document.createElement('div');host.className='ink-persist-host'
+        host.style.cssText='position:fixed;inset:0;z-index:99999';document.body.append(host)
+        const life=new AbortController()
+        const api=OrreryInk.mount({host,scroller:host,signal:life.signal,draft:{find(){}},ready:()=>true})
+        const q=s=>host.querySelector(s), wheel=()=>q('.ink-wheel'), held=()=>q('.pw-tool[aria-pressed=true]').dataset.ink
+        api.show(true);q('[data-ink=bead]').click()
+        const pick=id=>{
+          if(wheel().classList.contains('pw-shut'))q('[data-ink=bead]').click()
+          if(held()!==id)q('[data-ink='+id+']').click()
+        }
+        const key=(id,key)=>q('[data-ink='+id+']').dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))
+        const set=(id,target)=>{
+          for(let k=0;k<100&&Number(q('[data-ink='+id+']').innerText)!==target;k++)
+            key(id,Number(q('[data-ink='+id+']').innerText)<target?'ArrowUp':'ArrowDown')
+          if(Number(q('[data-ink='+id+']').innerText)!==target)throw Error(id+' stuck at '+q('[data-ink='+id+']').innerText)
+        }
+        const recolour=steps=>{
+          const before=q('[data-ink=color]').dataset.c
+          q('[data-ink=color]').click()
+          const corona=q('.pw-corona')
+          for(let k=0;k<steps;k++)corona.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))
+          corona.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}))
+          corona.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))
+          if(q('[data-ink=color]').dataset.c===before)throw Error('colour unchanged')
+        }
+        return {host,life,api,q,held,pick,set,recolour,close(){life.abort();host.remove()}}
+      }
+      const m=mount()
+      const settings={Pen:[7,85],Marker:[11,50],Brush:[5,70]}
+      for(const [i,tool] of tools.entries()){
+        m.pick(tool)
+        m.set('width',settings[tool][0])
+        m.set('opacity',settings[tool][1])
+        m.recolour(i+1)
+      }
+      const saved=JSON.parse(localStorage.getItem('orrery.pen.v1'))
+      const expected=saved.pens.map(p=>({type:p.type,w:p.w,alpha:p.alpha,color:p.color}))
+      const recent=saved.recent.map(p=>p.color), active=saved.tool
+      m.close()
+      const r=mount(), actual={}
+      for(const tool of tools){
+        r.pick(tool)
+        actual[tool]=[Number(r.q('[data-ink=width]').innerText),Number(r.q('[data-ink=opacity]').innerText),r.q('[data-ink=color]').dataset.c]
+      }
+      const titles=[r.q('[data-ink=recent0]').title,r.q('[data-ink=recent1]').title]
+      const stored=JSON.parse(localStorage.getItem('orrery.pen.v1'))
+      const after={tool:stored.tool,pens:stored.pens.map(p=>({type:p.type,w:p.w,alpha:p.alpha,color:p.color})),recent:stored.recent.map(p=>p.color)}
+      r.close()
+      return {expected,actual,recent,titles,active,after}
+    })()""")
+    assert result['expected'] == [
+        {'type': 0, 'w': 7, 'alpha': 85, 'color': result['actual']['Pen'][2]},
+        {'type': 1, 'w': 11, 'alpha': 50, 'color': result['actual']['Marker'][2]},
+        {'type': 2, 'w': 5, 'alpha': 70, 'color': result['actual']['Brush'][2]},
+    ]
+    assert result['actual'] == {
+        'Pen': [7, 85, result['expected'][0]['color']],
+        'Marker': [11, 50, result['expected'][1]['color']],
+        'Brush': [5, 70, result['expected'][2]['color']],
+    }
+    assert result['active'] == 'Brush'
+    assert result['after'] == {'tool': 'Brush', 'pens': result['expected'], 'recent': result['recent']}
+    assert len(result['recent']) == 3
+    assert result['titles'] == ['Recent color ' + result['recent'][0], 'Recent color ' + result['recent'][1]]
+
+
+def test_pen_remembers_placement_across_reopen_and_switch(cockpit):
+    js, wait, client, *_ = cockpit
+    client.call('Emulation.setEmulatedMedia', features=[dict(name='prefers-reduced-motion', value='reduce')])
+    load_ink(js)
+    js("""(()=>{
+      window.inkPlace={
+        mount(){
+          this.host=document.createElement('div');this.host.className='ink-place-host'
+          this.host.style.cssText='position:fixed;inset:0;z-index:99999';document.body.append(this.host)
+          this.life=new AbortController()
+          this.api=OrreryInk.mount({host:this.host,scroller:this.host,signal:this.life.signal,draft:{find(){}},ready:()=>true})
+          this.api.show(true)
+        },
+        close(){this.life.abort();this.host.remove()},
+        bead(){const r=this.host.querySelector('[data-ink=bead]').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]},
+        place(){return JSON.parse(localStorage.getItem('orrery.pen.place'))}
+      };
+      inkPlace.mount()
+    })()""")
+    settled(wait)
+    wait("(()=>{const b=document.querySelector('.ink-place-host [data-ink=bead]');if(!b)return false;"
+         "const r=b.getBoundingClientRect();return r.width>0&&r.left+r.width/2>1})()")
+    start = js("inkPlace.bead()")
+    _drag(client, start[0], start[1], start[0] + 260, start[1] - 90)
+    settled(wait)
+    moved = js("inkPlace.bead()")
+    place = js("inkPlace.place()")
+    assert moved[0] > start[0] + 200 and moved[1] < start[1] - 50
+    assert isinstance(place, list) and len(place) == 2 and all(isinstance(n, (int, float)) and 0 <= n <= 1 for n in place)
+    js("inkPlace.api.show(false);inkPlace.api.clear();inkPlace.api.show(true)")
+    settled(wait)
+    switched = js("inkPlace.bead()")
+    assert all(abs(a - b) <= 1 for a, b in zip(switched, moved)), (switched, moved)
+    assert js("inkPlace.place()") == place
+    js("inkPlace.close();inkPlace.mount()")
+    settled(wait)
+    wait("(()=>{const b=document.querySelector('.ink-place-host [data-ink=bead]');if(!b)return false;"
+         "const r=b.getBoundingClientRect();return r.width>0&&r.left+r.width/2>1})()")
+    reopened = js("inkPlace.bead()")
+    assert all(abs(a - b) <= 1 for a, b in zip(reopened, moved)), (reopened, moved)
+    assert js("inkPlace.place()") == place
+    js("inkPlace.close()")
+
+
+def test_pen_legacy_corrupt_and_storage_errors(cockpit):
+    js, *_ = cockpit
+    load_ink(js)
+    result = js("""(()=>{
+      const pens=[{type:0,color:'#e25276',w:9,alpha:80},{type:1,color:'#ffc312',w:22,alpha:45},{type:2,color:'#8944c6',w:14,alpha:90}]
+      const open=()=>{
+        const host=document.createElement('div');host.className='ink-fallback-host'
+        host.style.cssText='position:fixed;inset:0;z-index:99999';document.body.append(host)
+        const life=new AbortController()
+        const api=OrreryInk.mount({host,scroller:host,signal:life.signal,draft:{find(){}},ready:()=>true})
+        api.show(true);host.querySelector('[data-ink=bead]').click()
+        const q=s=>host.querySelector(s)
+        return {host,life,api,q,read(){return [q('.pw-tool[aria-pressed=true]').dataset.ink,
+          q('[data-ink=width]').innerText,q('[data-ink=opacity]').innerText,q('[data-ink=color]').dataset.c]},
+          close(){life.abort();host.remove()}}
+      }
+      const one=(saved,place)=>{
+        if(saved===null)localStorage.removeItem('orrery.pen.v1');else localStorage.setItem('orrery.pen.v1',saved)
+        if(place===null)localStorage.removeItem('orrery.pen.place');else localStorage.setItem('orrery.pen.place',place)
+        const m=open(),r=m.read();m.close();return r
+      }
+      const out={}
+      out.legacy=one(JSON.stringify({brush:pens[1],pens,recent:[pens[0]]}),null)
+      out.bogus=one(JSON.stringify({brush:pens[1],pens,recent:[pens[0]],tool:'Bogus'}),'["x","y"]')
+      out.corrupt=one('broken','[1,')
+      out.invalid=one('{"brush":{"type":7},"pens":[1,2,3],"recent":4,"tool":"Loop"}','null')
+      const get=Storage.prototype.getItem,set=Storage.prototype.setItem
+      let attempts=0
+      Storage.prototype.getItem=function(k){if(String(k).startsWith('orrery.pen')){attempts++;throw new DOMException('blocked','SecurityError')}return get.call(this,k)}
+      Storage.prototype.setItem=function(k,v){if(String(k).startsWith('orrery.pen')){attempts++;throw new DOMException('full','QuotaExceededError')}return set.call(this,k,v)}
+      try{
+        const m=open()
+        m.q('[data-ink=Marker]').click()
+        m.q('[data-ink=width]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}))
+        const blocked=m.read()
+        m.api.show(false);m.api.show(true)
+        const same=m.read()
+        m.close()
+        const n=open(),fresh=n.read();n.close()
+        out.blocked={attempts,blocked,same,fresh}
+      }finally{Storage.prototype.getItem=get;Storage.prototype.setItem=set}
+      return out
+    })()""")
+    assert result['legacy'] == ['Marker', '22', '45', '#ffc312']
+    assert result['bogus'] == ['Marker', '22', '45', '#ffc312']
+    assert result['corrupt'] == ['Pen', '4', '100', '#d42d43']
+    assert result['invalid'] == ['Pen', '4', '100', '#d42d43']
+    assert result['blocked']['attempts'] > 0
+    assert result['blocked']['blocked'] == ['Marker', '23', '45', '#ffc312']
+    assert result['blocked']['same'] == ['Marker', '23', '45', '#ffc312']
+    assert result['blocked']['fresh'] == ['Pen', '4', '100', '#d42d43']
 
 
 @pytest.mark.parametrize("width,height", [(390, 844), (1440, 900)])

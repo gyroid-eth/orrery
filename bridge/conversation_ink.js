@@ -928,7 +928,7 @@ ${controls()}
  }
  // ── place: one saved fraction, mapped to the margins of the bead or of the open wheel ──
  let place=null,X=0,Y=0,g=null,scale=1
- try{const p=JSON.parse(localStorage.getItem('orrery.pen.place'));if(Array.isArray(p)&&p.length===2&&p.every(n=>n>=0&&n<=1))place=p}catch{}
+ try{const p=JSON.parse(localStorage.getItem('orrery.pen.place'));if(Array.isArray(p)&&p.length===2&&p.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1))place=p}catch{}
  const room=()=>{const w=bar.clientWidth,h=bar.clientHeight,m=isOpen?131:36;return {w,h,mx:Math.min(m,w/2),my:Math.min(m,h/2)}}
  function put(x,y){X=x;Y=y;el.style.transform=`translate(${x}px,${y}px) scale(${scale})`}
  function rest(){
@@ -1514,19 +1514,25 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
  let enabled=false,loop=false,writer=null,stylus=false
  const history=[],redo=[],pages=new Map()
  let writing=false,drawing=false
- const types=['Pen','Marker','Brush'];let erasing=false
+ const types=['Pen','Marker','Brush'],tools=[...types,'Loop','Erase'];let erasing=false
  const pens=[{type:0,color:'#d42d43',w:4,alpha:100},{type:1,color:'#ffc312',w:22,alpha:45},{type:2,color:'#8944c6',w:14,alpha:90}]
  let brush={...pens[0]},recent=[{...pens[1]}]
- const valid=p=>p&&pens[p.type]&&/^#[0-9a-f]{6}$/i.test(p.color)&&p.w>=1&&p.w<=30&&p.alpha>=10&&p.alpha<=100
+ const heldTool=()=>erasing?'Erase':loop?'Loop':types[brush.type]
+ const valid=p=>p&&Number.isInteger(p.type)&&pens[p.type]&&/^#[0-9a-f]{6}$/i.test(p.color)&&Number.isFinite(p.w)&&p.w>=1&&p.w<=30&&Number.isFinite(p.alpha)&&p.alpha>=10&&p.alpha<=100
  try{
   const pref=JSON.parse(localStorage.getItem('orrery.pen.v1'))
   if(valid(pref?.brush)&&pref.pens?.length===3&&pref.pens.every((p,i)=>valid(p)&&p.type===i)&&Array.isArray(pref.recent)){
    brush=pref.brush;recent=pref.recent.filter(valid);pens.splice(0,3,...pref.pens)
+   const i=types.indexOf(pref.tool)
+   if(pref.tool==='Loop')loop=true
+   else if(pref.tool==='Erase')erasing=true
+   else if(types.includes(pref.tool))brush={...pens[i]}
+   else loop=erasing=false
   }
  }catch{}
  function store(){
   pens[brush.type]={...brush}
-  try{localStorage.setItem('orrery.pen.v1',JSON.stringify({brush,pens,recent}))}catch{}
+  try{localStorage.setItem('orrery.pen.v1',JSON.stringify({brush,pens,recent,tool:heldTool()}))}catch{}
  }
  function remember(){
   recent=[{...brush},...recent.filter(p=>p.color!==brush.color)].slice(0,3);store()
@@ -1538,17 +1544,18 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
  }
  const ring=wheel(bar,{
   start,on:()=>enabled,brush:()=>brush,keep:store,
-  held:()=>erasing?'Erase':loop?'Loop':types[brush.type],
+  held:heldTool,
   recent:()=>[...new Set([...recent.map(p=>p.color),'#1669db','#ffc312','#d42d43'])].filter(c=>c!==brush.color).slice(0,2),
-  size(v){Object.assign(brush,v)},
+  size(v){Object.assign(brush,v);store()},
   paint(color){
    if(color!==brush.color)remember()
    erasing=false;brush={...brush,color};store()
   },
   take(id){
-   if(writer||!ready())return
+   if(writer||!ready()||!tools.includes(id))return
    erasing=id==='Erase';loop=id==='Loop'
-   const i=types.indexOf(id);if(i>=0){brush={...pens[i]};store()}
+   const i=types.indexOf(id);if(i>=0)brush={...pens[i]}
+   store()
   },
   stop(){mode(false)},
   undo,canUndo:()=>history.length>0,
@@ -1574,7 +1581,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
  function mode(value){
   if(writer||!ready())return
   enabled=value
-  if(!enabled){tap.reset();fingers.clear();loop=erasing=false}
+  if(!enabled){tap.reset();fingers.clear()}
   sync()
  }
  function undo(){return reverse(history,redo)}
@@ -1959,7 +1966,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   sync()
  },show(value){
   bar.hidden=!value
-  if(!value){tap.reset();fingers.clear();ring.shut();cancel();enabled=loop=erasing=false}
+  if(!value){tap.reset();fingers.clear();ring.shut();cancel();enabled=false}
   sync()
  }}
  return api
