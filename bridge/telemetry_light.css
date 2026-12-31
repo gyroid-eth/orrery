@@ -85,12 +85,9 @@ html[data-color-theme="light"] #replayBar .rb-track{
    white, which is past the top of the ladder and so has to be said outright. */
 html[data-color-theme="light"] #net{
   background:
-    linear-gradient(var(--hair-2) 1px,transparent 1px),
-    linear-gradient(90deg,var(--hair-2) 1px,transparent 1px),
     radial-gradient(ellipse 68% 62% at 50% 42%,rgb(255 255 255/.55),transparent 72%),
     radial-gradient(ellipse 44% 38% at 54% 48%,rgb(var(--theme-accent-rgb)/.03),transparent 76%),
     var(--bg);
-  background-size:48px 48px,48px 48px,auto,auto,auto;
   background-position:center;
 }
 
