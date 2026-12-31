@@ -88,6 +88,8 @@ def test_the_hint_of_each_question_and_row_gets_a_card(place, hint, boxes, row):
     assert f"{card['position'] + 1}/{card['count']}" == place
     assert [choice['label'] for choice in card['choices']] == ['Summary', 'Detailed', 'Write-in...']
     assert question_candidate(hint)
+    assert question_candidate(hint.lower())
+    assert parse_agy_question(screen(place, hint.lower(), boxes=boxes, row=row)) == card
     # The boxes and the hint must agree.
     assert parse_agy_question(screen(place, hint, boxes=not boxes, row=row)) is None
 
@@ -98,8 +100,9 @@ def test_a_hint_cut_before_its_selector_keys_takes_the_kind_from_the_boxes(boxes
     assert card['multiple'] is boxes
 
 
-def test_the_answer_editor_of_the_last_question_gets_a_card():
-    card = parse_agy_question(screen('3/3', 'enter Submit All · esc Back', row=3, rest='\n\n  Your answer:\n  Both of them'))
+@pytest.mark.parametrize('hint', ['enter Submit All · esc Back', 'enter submit all · esc back'])
+def test_the_answer_editor_of_the_last_question_gets_a_card(hint):
+    card = parse_agy_question(screen('3/3', hint, row=3, rest='\n\n  Your answer:\n  Both of them'))
     assert (card['mode'], card['draft']) == ('other', 'Both of them')
 
 

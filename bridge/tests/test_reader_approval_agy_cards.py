@@ -5,6 +5,7 @@ with personal paths and agent names replaced.
 """
 import asyncio
 import os
+import subprocess
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -43,6 +44,33 @@ Run this command?
   ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
 esc to cancel                         accept-edits · Gemini Helium · low
 """
+
+
+@pytest.mark.parametrize('screen', [SHELL, SHELL.replace(' · ctrl+g', ' ·\nctrl+g'),
+                                    MCP['80x24'], QUESTIONS['80x24'], QUESTIONS['36x40'], LIMIT])
+def test_agy_167_lowercase_key_hints_preserve_card(screen):
+    old = parse_screen(screen, 'agy', 'agy')
+    assert old
+    lower = '\n'.join(row.lower() if '↑/↓' in row or 'ctrl+g' in row else row
+                      for row in screen.splitlines())
+    assert lower != screen.rstrip('\n')
+    assert parse_screen(lower, 'agy', 'agy') == old
+    assert parse_screen(lower.replace('↑/↓', '↑↓'), 'agy', 'agy') is None
+
+
+def test_reader_observes_both_agy_hint_styles():
+    source = (FIXTURES.parent.parent / 'reader_approval.js').read_text()
+    candidate = source.split('row.candidate=', 1)[1].split(';', 1)[0]
+    subprocess.run(['node', '-e', """
+        const LOCALIZED_QUESTION_HINTS = [];
+        const matches = text => """ + candidate + """;
+        for (const hint of ['↑/↓ Navigate · enter Select · esc Skip',
+                            '↑/↓ Navigate · space Toggle · enter Submit · esc Skip',
+                            'enter Submit · esc Back']) {
+          if (!matches(hint) || !matches(hint.toLowerCase()) || matches(hint.replaceAll(' · ', ' ')))
+            throw Error(hint);
+        }
+    """], check=True)
 
 
 @pytest.mark.parametrize('screen', [

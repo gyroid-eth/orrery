@@ -64,7 +64,7 @@ AGY_EDITORS = (AGY_EDITOR, 'enter Submit All · esc Back')
 AGY_LIMIT_MENU = re.compile(
     r'Antigravity\s+CLI\s+quota\s+limit\s+reached\n(Quota\s+limit\s+reached(?:\s+\([^()]{1,64}\))?)\n'
     r'(?:(?!> ).+\n)*(?:> .+\n(?:(?!> ).+\n)*|> )Not now\n'
-    r'Keyboard:\s+↑/↓\s+Navigate\s+enter\s+Select\s+esc\s+Close')
+    r'(?i:Keyboard:\s+↑/↓\s+Navigate\s+enter\s+Select\s+esc\s+Close)')
 AGY_APPROVAL_PROMPT = 'Run this command?'
 AGY_APPROVAL_CONTROLS = '↑/↓ Navigate · tab Amend · ctrl+g edit/expand command'
 AGY_APPROVAL_STATUS = re.compile(r'^(?:plan|auto|accept-edits) · [^·]+ · [a-z]+$')
@@ -147,7 +147,17 @@ def _checkbox_prompt(rows, before):
 PANEL_CUES = (' needs your input', ' が入力を求めています',
               'to submit answer', 'tab to add notes | enter to',
               'tab or esc to clear notes | enter to',
-              '📋 Question ', '📋 提问 · 第 ', *AGY_CHOICES, *AGY_EDITORS)
+              '📋 Question ', '📋 提问 · 第 ')
+AGY_CUES = tuple(hint.casefold() for hint in (*AGY_CHOICES, *AGY_EDITORS))
+
+
+def _has_panel_cue(text):
+    if any(cue in text for cue in PANEL_CUES):
+        return True
+    folded = text.casefold()
+    return any(cue in folded for cue in AGY_CUES)
+
+
 KNOWN_MENU = re.compile(r'Would you like to run the following command\?'
                         r'|Allow this read outside the working directories\?'
                         r'|Allow the [\w.-]+ MCP server to run tool "')
@@ -454,12 +464,14 @@ def parse_agy_question(text):
     rows = [line for line in rows if line]
     if len(rows) < 5 or not AGY_MENU_STATUS.fullmatch(agy_status(rows[-1])):
         return None
-    control = rows[-2].strip()
-    mode = 'other' if control in AGY_EDITORS else 'choice'
+    control = rows[-2].strip().casefold()
+    editor_hint = next((hint for hint in AGY_EDITORS if hint.casefold() == control), None)
+    mode = 'other' if editor_hint else 'choice'
     # A narrow pane cuts the end of a selector hint. An artifact adds the key to review it, which can be cut as well.
-    hints = [control] if mode == 'other' else [
+    hints = [editor_hint] if editor_hint else [
         full for full in AGY_CHOICES
-        if len(control) >= 20 and (full + ' · ctrl+r ').startswith(control) or control.startswith(full + ' · ctrl+r ')]
+        if (len(control) >= 20 and (full.casefold() + ' · ctrl+r ').startswith(control))
+        or control.startswith(full.casefold() + ' · ctrl+r ')]
     if not hints:
         return None
     heading = next((i for i in range(len(rows) - 3, 1, -1)
@@ -502,7 +514,7 @@ def parse_agy_question(text):
             options[-1]['label'] += ' ' + line.strip()
         else:
             body.append(line.strip())
-    if not options or not selected or options[-1]['label'] != 'Write-in...' or 'checked' in options[-1]:
+    if not options or not selected or options[-1]['label'].casefold() != 'write-in...' or 'checked' in options[-1]:
         return None
     multiple = bool(options[:-1]) and all('checked' in item for item in options[:-1])
     if any(('checked' in item) != multiple for item in options[:-1]):
@@ -592,7 +604,7 @@ def parse_ask_user_question(text, harness):
     if not isinstance(text, str) or len(text.encode('utf-8')) > 65536:
         return None
     plain = SGR.sub('', text)
-    if any(cue in plain for cue in PANEL_CUES) or KNOWN_MENU.search(plain):
+    if _has_panel_cue(plain) or KNOWN_MENU.search(plain):
         return None
     if any(c in plain for c in ('\ufffd', '\x00')):
         return None
@@ -824,7 +836,7 @@ def parse_numbered_choice(text, harness):
     if not isinstance(text, str) or len(text.encode('utf-8')) > 65536:
         return None
     plain = SGR.sub('', text)
-    if any(cue in plain for cue in PANEL_CUES) or KNOWN_MENU.search(plain):
+    if _has_panel_cue(plain) or KNOWN_MENU.search(plain):
         return None
     if any(c in plain for c in ('…', '\ufffd', '\x00')):
         return None
@@ -918,7 +930,7 @@ def parse_cancel_only(text, harness, command=None):
     plain = SGR.sub('', text)
     if any(c in plain for c in ('\ufffd', '\x00', '│')):
         return None
-    if any(cue in plain for cue in PANEL_CUES):
+    if _has_panel_cue(plain):
         return None
     if 'Read outside the working directories' in plain:
         first_row = next((row for row in plain.splitlines() if row.strip()), '')
@@ -1005,7 +1017,7 @@ def parse_agy_limit(text, harness, command):
 def panel_candidate(text):
     """A harness question panel, whose rows need style to read completely."""
     text = SGR.sub('', text)
-    return any(cue in text for cue in PANEL_CUES)
+    return _has_panel_cue(text)
 
 
 def dsh_current_screen(text):
@@ -1052,11 +1064,11 @@ def agy_approval_candidate(text):
     status = agy_status(tail[-1]) if tail else ''
     if AGY_STATUS.fullmatch(status) or AGY_APPROVAL_STATUS.fullmatch(status):
         tail.pop()
-    if len(tail) >= 2 and ' '.join(tail[-2:]) == AGY_APPROVAL_CONTROLS:
-        tail[-2:] = [AGY_APPROVAL_CONTROLS]
-    if tail and tail[-1] == AGY_APPROVAL_CONTROLS:
+    controls = AGY_APPROVAL_CONTROLS.casefold()
+    hint = tail[-1].casefold() if tail else ''
+    if hint == controls or (len(tail) >= 2 and ' '.join(tail[-2:]).casefold() == controls):
         return True
-    if tail and tail[-1].startswith('↑/↓ Navigate') and AGY_APPROVAL_CONTROLS.startswith(tail[-1]):
+    if hint.startswith('↑/↓ navigate') and controls.startswith(hint):
         tail.pop()
     # A clipped capture can end on the choices. Accept wrapped lines only
     # between consecutive choices where the preceding label can wrap.
@@ -1220,7 +1232,7 @@ def startup_question(text, harness):
 
 def question_candidate(text):
     text = SGR.sub('', text)
-    return (any(cue in text for cue in PANEL_CUES)
+    return (_has_panel_cue(text)
             or any(cue in text for cue in ('Yes, I accept', 'Yes, I trust this folder', 'Yes, use my browser'))
             or ('Type something else' in text and bool(re.search(r'(?m)^  ❯    (?:Next|Submit) *$', text)))
             or bool(re.search(r'(?m)^ {0,6}[›❯>] ?[1-9]\. \S', text))

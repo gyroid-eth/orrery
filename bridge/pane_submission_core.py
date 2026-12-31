@@ -317,7 +317,7 @@ def _agy_slash_menu(lines, plain, start, cursor, *, normalize_agy_spinner):
         normalize_spinner_row(screen, start)
     stop = min(len(plain), cursor + 20)
     footer = next((index for index in range(first, stop)
-                   if screen[index].strip() == AGY_COMMAND_HELP), None)
+                   if screen[index].strip().casefold() == AGY_COMMAND_HELP.casefold()), None)
     if footer is None:
         # A cropped picker can still block literal input. Its rows cannot
         # authorize navigation without the native controls below them.
@@ -407,13 +407,13 @@ def _slash_view(lines):
     if footer == 'enter select · esc back' and 'Select Model and Effort' in rows:
         return 'codex', '/model'
     if AGY_MODE.match(footer) or AGY_MODEL_FOOTER.fullmatch(footer) or AGY_MODE_ONLY.fullmatch(footer):
-        controls = ' '.join(' '.join(rows[-3:-1]).split())
-        if controls.endswith('Keyboard: ↑/↓ Navigate ←/→ Switch View esc Close') and any(
+        controls = ' '.join(' '.join(rows[-3:-1]).split()).casefold()
+        if controls.endswith('keyboard: ↑/↓ navigate ←/→ switch view esc close') and any(
                 re.fullmatch(r'Antigravity CLI\s+general\s+commands\s+shortcuts', row) for row in rows):
             return 'agy', '/help'
-        if controls.endswith('Keyboard: ↑/↓ Navigate ←/→ Effort enter Select esc Go Back') and 'Switch Model' in rows:
+        if controls.endswith('keyboard: ↑/↓ navigate ←/→ effort enter select esc go back') and 'Switch Model' in rows:
             return 'agy', '/model'
-        if controls.endswith('Keyboard: ↑/↓ Navigate enter Actions esc Exit') and 'MCP Servers' in rows:
+        if controls.endswith('keyboard: ↑/↓ navigate enter actions esc exit') and 'MCP Servers' in rows:
             return 'agy', '/mcp'
     for index, title in enumerate(rows):
         if title == 'Model' and index + 1 < len(rows) and rows[index+1].startswith(
@@ -444,10 +444,10 @@ def agy_running(above, tail, *, menu):
     if menu:
         return False
     footers = [row for row in tail[1:] if AGY_MODE.match(row) or AGY_MODE_ONLY.fullmatch(row)]
-    if any(row.startswith(('esc to cancel', CLAUDE_QUEUE_HINT)) for row in footers):
+    if any(row.casefold().startswith(('esc to cancel', CLAUDE_QUEUE_HINT.casefold())) for row in footers):
         return True
     # The turn is over. A command listed below the editor goes on in the background.
-    if any(row.startswith('? for shortcuts') for row in footers):
+    if any(row.casefold().startswith('? for shortcuts') for row in footers):
         return False
     # While a tool is running, Antigravity can show its activity between
     # two rules below the editor instead of the spinner or cancel hint.
