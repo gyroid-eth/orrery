@@ -240,27 +240,31 @@ final class StickerReplies {
         exchangeRequest(socket,["attachment":String(decoding:raw,as:UTF8.self),"peerSender":peer,"open":open],completion)
     }
 
-    private static func request(_ path:String, _ data:Data, seconds:Int = 32,
-                                trace:(tag:String,action:String)? = nil) -> [String:String] {
-        let started = DispatchTime.now().uptimeNanoseconds
-        let offline = ["status":"unavailable"]
+    var voiceRoute: [String]? {
+        guard let pin, let socketPath, let path = receiver(),
+              (path as NSString).deletingPathExtension + ".reply" == socketPath else { return nil }
+        return [(path as NSString).deletingPathExtension + ".voice", pin]
+    }
+
+    static func connectEditor(_ path:String, seconds:Int) -> Int32? {
         guard let pid = Int32(((path as NSString).lastPathComponent as NSString).deletingPathExtension),
               let app = NSRunningApplication(processIdentifier:pid),
               app.bundleIdentifier == "com.orrery.app", app.executableURL?.lastPathComponent == "orrery"
-              else { return offline }
+              else { return nil }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return offline }
-        defer { close(fd) }
+        guard fd >= 0 else { return nil }
+        var accepted = false
+        defer { if !accepted { close(fd) } }
         var flag:Int32 = 1, timeout = timeval(tv_sec:seconds,tv_usec:0)
         guard setsockopt(fd,SOL_SOCKET,SO_NOSIGPIPE,&flag,4) == 0,
               setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size)) == 0,
               setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size)) == 0
-              else { return offline }
+              else { return nil }
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
         let raw = Array(path.utf8) + [0]
-        guard raw.count <= MemoryLayout.size(ofValue:address.sun_path) else { return offline }
+        guard raw.count <= MemoryLayout.size(ofValue:address.sun_path) else { return nil }
         withUnsafeMutableBytes(of:&address.sun_path) { $0.copyBytes(from:raw) }
         let connected = withUnsafePointer(to:&address) { p in
             p.withMemoryRebound(to:sockaddr.self,capacity:1) {
@@ -268,7 +272,24 @@ final class StickerReplies {
             }
         }
         var peer:pid_t = 0, size = socklen_t(MemoryLayout<pid_t>.size)
-        guard connected, getsockopt(fd,SOL_LOCAL,LOCAL_PEERPID,&peer,&size) == 0, peer == pid else { return offline }
+        guard connected, getsockopt(fd,SOL_LOCAL,LOCAL_PEERPID,&peer,&size) == 0, peer == pid else { return nil }
+        if path.hasSuffix(".voice") {
+            var uid:uid_t = 0, gid:gid_t = 0
+            let main = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("MacOS/orrery")
+            guard getpeereid(fd,&uid,&gid) == 0, uid == geteuid(),
+                  app.executableURL?.resolvingSymlinksInPath().path == main.resolvingSymlinksInPath().path else { return nil }
+        }
+        accepted = true
+        return fd
+    }
+
+    private static func request(_ path:String, _ data:Data, seconds:Int = 32,
+                                trace:(tag:String,action:String)? = nil) -> [String:String] {
+        let started = DispatchTime.now().uptimeNanoseconds
+        let offline = ["status":"unavailable"]
+        guard let fd = connectEditor(path, seconds:seconds) else { return offline }
+        defer { close(fd) }
         let sent = data.withUnsafeBytes { Darwin.write(fd,$0.baseAddress,$0.count) }
         guard sent == data.count else { return offline }
         shutdown(fd,SHUT_WR)
@@ -354,6 +375,59 @@ final class StickerReply: NSView, NSTextViewDelegate {
     let also = NSTextField(labelWithString:"")
     private var fieldTop: CGFloat = 0
     let ok = StickerAction("OK")
+    private let mic = StickerAction("Dictate reply")
+    private let discard = StickerAction("Cancel dictation")
+    private var voice:StickerDictation?
+    private var revision = 0
+    private var progress = ""
+
+    func cancelVoice() { voice?.cancel() }
+    func mayLeave() -> Bool {
+        guard let take = voice else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Keep your voice reply?"
+        alert.addButton(withTitle:"Continue")
+        alert.addButton(withTitle:"Stop and keep draft").isEnabled = take.recording
+        alert.addButton(withTitle:"Discard recording")
+        let result = alert.runModal()
+        guard voice === take else { return false }
+        if result == .alertSecondButtonReturn { take.stop() }
+        if result == .alertThirdButtonReturn { take.cancel(); return true }
+        return false
+    }
+    private func dictate() {
+        if let voice { voice.stop(); return }
+        guard !locked, !picking, !isHidden, StickerMask.shared.allowsVoice,
+              Bundle.main.object(forInfoDictionaryKey:"NSMicrophoneUsageDescription") != nil,
+              let route = channel.voiceRoute else { refresh("Voice unavailable. Check Cockpit."); return }
+        guard !input.hasMarkedText() else { refresh("Finish composing first."); return }
+        let at = input.selectedRange().location, generation = revision, draft = input.string
+        let take = StickerDictation()
+        voice = take
+        take.changed = { [weak self,weak take] message in
+            guard let self, let take, self.voice === take else { return }
+            self.progress = message
+            self.refresh()
+        }
+        take.completed = { [weak self,weak take] error,text in
+            guard let self, let take, self.voice === take else { return }
+            self.voice = nil
+            self.refresh(error)
+            guard let text, StickerMask.shared.allowsVoice else { return }
+            guard !self.isHidden, self.window?.isVisible == true, self.input.isEditable,
+                  !self.input.hasMarkedText(), self.channel.voiceRoute == route,
+                  generation == self.revision, draft == self.input.string, at <= (draft as NSString).length
+                  else { self.refresh("Reply changed. Draft kept."); return }
+            guard self.answer.utf8.count + text.utf8.count <= 32768 else {
+                self.refresh("Reply too long. Draft kept."); return
+            }
+            self.window?.makeFirstResponder(self.input)
+            self.input.insertText(text,replacementRange:NSRange(location:at,length:0))
+            self.refresh()
+        }
+        take.changed?("Starting microphone…")
+        take.start(route[0])
+    }
     let send = StickerAction("Send reply")
     let attach = StickerAction("Attach files")
     private(set) var removeButtons = [StickerAction]()
@@ -433,7 +507,11 @@ final class StickerReply: NSView, NSTextViewDelegate {
         ok.isOK = true
         ok.hint = "Reply OK"
         ok.setAccessibilityLabel(StickerMask.shared.text("Reply OK to " + channel.agent))
-        for button in [ok,attach,send] { addSubview(button) }
+        input.allowsUndo = true
+        mic.invoke = { [weak self] in self?.dictate() }
+        discard.symbol("xmark",help:"Cancel dictation")
+        discard.invoke = { [weak self] in self?.cancelVoice() }
+        for button in [ok,attach,send,mic,discard] { addSubview(button) }
         ok.isHidden = self.noOK
         also.font = .systemFont(ofSize:12)
         also.textColor = .white
@@ -545,7 +623,9 @@ final class StickerReply: NSView, NSTextViewDelegate {
         ok.frame = NSRect(x:0,y:h-Self.minimum,width:48,height:Self.minimum)
         attach.frame = NSRect(x:lead+5,y:h-45,width:38,height:38)
         send.frame = NSRect(x:bounds.width-7-wide,y:h-45,width:wide,height:38)
-        let frame = NSRect(x:words,y:offset+16,width:bounds.width-words-9-wide,height:lines)
+        discard.frame = send.frame
+        mic.frame = NSRect(x:send.frame.minX-34,y:h-45,width:34,height:38)
+        let frame = NSRect(x:words,y:offset+16,width:bounds.width-words-9-wide-(mic.isHidden ? 0 : 34),height:lines)
         if scroll.frame != frame {
             scroll.frame = frame
             input.scrollRangeToVisible(input.selectedRange())
@@ -553,10 +633,13 @@ final class StickerReply: NSView, NSTextViewDelegate {
         if resizedEditor { resized?() }
     }
     func textDidChange(_ notification:Notification) {
+        revision += 1
         input.needsDisplay = true
         refresh()
     }
     func redrawLabels() {
+        if !StickerMask.shared.allowsVoice { cancelVoice() }
+        mic.isEnabled = StickerMask.shared.allowsVoice && channel.ready && !locked && !picking && (voice?.recording ?? true)
         let mask = StickerMask.shared
         input.toolTip = mask.text("Return or ⌘↵ to send. Shift+Return for a new line.")
         attach.refreshHint()
@@ -577,6 +660,15 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
     func refresh(_ message:String? = nil) {
         if locked && message == nil { return }
+        let message = voice == nil ? message : progress
+        mic.isHidden = channel.needsCutover || !channel.ready
+        discard.isHidden = voice == nil
+        send.isHidden = voice != nil
+        let label = voice == nil ? "Dictate reply" : voice?.recording == true ? "Stop dictation" : progress
+        mic.symbol(voice == nil ? "mic" : voice?.recording == true ? "stop.fill" : "ellipsis",help:label)
+        mic.setAccessibilityLabel(label)
+        mic.needsDisplay = true
+        mic.isEnabled = StickerMask.shared.allowsVoice && channel.ready && !locked && !picking && (voice?.recording ?? true)
         if channel.needsCutover {
             locked = true
             input.isEditable = false
@@ -617,7 +709,12 @@ final class StickerReply: NSView, NSTextViewDelegate {
         attach.isHidden = !channel.takesFiles
         attach.isEnabled = !attach.isHidden && !locked && !picking && selectedFiles.count < 5
         for button in removeButtons { button.isEnabled = !locked && !picking }
-        input.isEditable = !locked
+        input.isEditable = !locked && voice == nil
+        if voice != nil {
+            for button in [send,ok,attach] { button.isEnabled = false }
+            choices.forEach { $0.isEnabled = false }
+            removeButtons.forEach { $0.isEnabled = false }
+        }
         fitContent()
         needsDisplay = true
     }
@@ -695,7 +792,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
 
     func submit(_ word:String? = nil) {
-        guard !locked, !picking, !isHidden, !input.hasMarkedText(), word != nil || send.isEnabled else { return }
+        guard voice == nil, !locked, !picking, !isHidden, !input.hasMarkedText(), word != nil || send.isEnabled else { return }
         guard persistLock?(true) != false else {
             refresh("Could not save. Reply not sent.")
             return

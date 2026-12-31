@@ -544,8 +544,38 @@
     state.positions.set(id, { x, y: area.minY });
   }
 
+  let voice = null;
+  let demoKnown = false;
+  function protectVoice(leave) {
+    const take = voice;
+    if (!take) return false;
+    if (take.guard) return true;
+    const dialog = document.createElement('dialog');
+    take.guard = dialog;
+    dialog.className = 'voice-guard';
+    dialog.setAttribute('aria-label', 'Keep recording?');
+    function option(title, fn) {
+      const b = document.createElement('button');
+      b.textContent = title;
+      b.onclick = () => { dialog.close(); if (voice === take) fn(); };
+      dialog.append(b);
+      return b;
+    }
+    const keep = option('Continue', () => {});
+    option('Stop and keep draft', () => take.audio.stop()).disabled = !take.recording;
+    option('Discard recording', () => { take.audio.cancel(); leave(); });
+    dialog.onclose = () => { take.guard = null; dialog.remove(); };
+    document.body.append(dialog);
+    dialog.showModal();
+    keep.focus();
+    return true;
+  }
+  function cancelVoice() { voice?.audio.cancel(); }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelVoice(); });
+  global.addEventListener('pagehide', cancelVoice);
+
   function checkHasDraft() {
-    let has = false;
+    let has = !!voice;
     for (const item of state.items) {
       if (item.forwardedFrom && !item.verifiedPeer) continue;
       const rt = getRuntime(item.id);
@@ -1015,6 +1045,18 @@
     const okBtn = replyEl.querySelector('.sticker-ok-btn');
 
     const replyReady = item.replyReady !== false;
+    const active = voice?.item === item;
+    const mic = replyEl.querySelector('.sticker-mic');
+    if (mic) {
+      mic.hidden = !replyReady || !!item.needsCutover || rt.locked;
+      mic.disabled = rt.picking || state.demo.active || state.demo.blocked || !demoKnown ||
+        !global.stickerDictation || (active && !voice.recording);
+      mic.title = active ? (voice.recording ? 'Finish dictation' : voice.label) : 'Dictate reply';
+      mic.setAttribute('aria-label', mic.title);
+      mic.setAttribute('aria-pressed', String(active));
+      mic.innerHTML = active ? (voice.recording ? '■' : '…') :
+        '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>';
+    }
     const needsCutover = Boolean(item.needsCutover);
 
     if (needsCutover) {
@@ -1026,11 +1068,18 @@
       return;
     }
 
-    let statusMessage = rt.sendStatus || '';
+    let statusMessage = active ? voice.label : rt.voiceError || rt.sendStatus || '';
     if (!statusMessage && !replyReady) statusMessage = 'Replies unavailable';
     statusEl.hidden = replyReady && !statusMessage;
     statusEl.textContent = maskText(statusMessage);
     statusEl.title = statusEl.textContent;
+    if (active) {
+      const cancel = document.createElement('button');
+      cancel.className = 'voice-cancel';
+      cancel.textContent = 'Cancel';
+      cancel.onclick = e => { e.stopPropagation(); cancelVoice(); };
+      statusEl.append(cancel);
+    }
 
     // Attachment chips
     filesEl.innerHTML = '';
@@ -1045,13 +1094,13 @@
       const rmBtn = document.createElement('button');
       rmBtn.type = 'button';
       rmBtn.className = 'sticker-icon-btn sticker-file-chip-remove';
-      rmBtn.disabled = rt.locked || rt.picking;
+      rmBtn.disabled = active || rt.locked || rt.picking;
       rmBtn.title = maskText(`Remove ${f.name || fileBaseName(f.path)}`);
       rmBtn.setAttribute('aria-label', rmBtn.title);
       rmBtn.innerHTML = ICONS.miniClose;
       rmBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (rt.locked || rt.picking) return;
+        if (voice || rt.locked || rt.picking) return;
         const removed = rt.files.splice(idx, 1)[0];
         refreshReplyDom(cardEl, item);
         measureCardMetrics(cardEl, item);
@@ -1068,7 +1117,7 @@
 
     if (textarea) {
       if (textarea.value !== rt.draft) textarea.value = rt.draft;
-      textarea.readOnly = rt.locked;
+      textarea.readOnly = rt.locked || active;
       textarea.placeholder = maskText('Write a reply');
       textarea.title = maskText(`${sendShortcutHint()} to send. Shift+Enter for a new line.`);
       textarea.setAttribute('aria-description', textarea.title);
@@ -1080,7 +1129,7 @@
     const many = options.length > 0 && options[0].getAttribute('role') === 'checkbox';
     options.forEach((el) => {
       const on = rt.picked.has(el.__choice);
-      el.disabled = !replyReady || rt.locked || rt.picking;
+      el.disabled = active || !replyReady || rt.locked || rt.picking;
       el.classList.toggle('is-chosen', on);
       if (many) el.setAttribute('aria-checked', String(on));
       else el.lastChild.innerHTML = rt.locked && on ? ICONS.check : ICONS.arrowUp;
@@ -1091,7 +1140,7 @@
     }
     const picks = many ? rt.picked.size : 0;
 
-    const canSend = replyReady && !rt.locked && !rt.picking && (rt.files.length > 0 || rt.draft.trim().length > 0 || picks > 0);
+    const canSend = !active && replyReady && !rt.locked && !rt.picking && (rt.files.length > 0 || rt.draft.trim().length > 0 || picks > 0);
     if (sendBtn) {
       sendBtn.disabled = !canSend;
       const what = picks ? `Send ${picks} choice${picks > 1 ? 's' : ''}` : 'Send reply';
@@ -1102,12 +1151,12 @@
     }
     // Only an empty reply can become OK, so written words and chosen files never mix with it.
     if (okBtn) {
-      okBtn.disabled = !replyReady || rt.locked || rt.picking || rt.files.length > 0 || rt.draft.length > 0;
+      okBtn.disabled = active || !replyReady || rt.locked || rt.picking || rt.files.length > 0 || rt.draft.length > 0;
       okBtn.title = maskText('Reply OK');
       okBtn.setAttribute('aria-label', maskText(`Reply OK to ${shownAgentName(item)}`));
     }
     if (attachBtn) {
-      const canAttach = (item.attachmentsEnabled ?? state.attachmentsEnabled) && !rt.locked && !rt.picking && rt.files.length < 5;
+      const canAttach = !active && (item.attachmentsEnabled ?? state.attachmentsEnabled) && !rt.locked && !rt.picking && rt.files.length < 5;
       attachBtn.disabled = !canAttach;
       attachBtn.title = maskText((item.attachmentsEnabled ?? state.attachmentsEnabled) ? 'Attach up to five files' : 'Attachments unavailable');
       attachBtn.setAttribute('aria-label', maskText((item.attachmentsEnabled ?? state.attachmentsEnabled) ? 'Attach files' : 'Attachments unavailable'));
@@ -1115,6 +1164,7 @@
   }
 
   function submitReply(cardEl, item, word) {
+    if (voice) return;
     const rt = getRuntime(item.id);
     if (rt.locked || rt.picking || state.selected !== item.id || state.folded || item.needsCutover) return;
     if (item.replyReady === false) return;
@@ -1144,6 +1194,7 @@
   }
 
   function toggleExpand(id) {
+    if (protectVoice(() => toggleExpand(id))) return;
     if (state.folded) return;
     stopTransition(true);
     const oldId = state.selected;
@@ -1180,6 +1231,10 @@
 
   let closeNative = null;
   function dismissCard(id, notify = true) {
+    if (voice?.item.id === id) {
+      if (notify && protectVoice(() => dismissCard(id))) return;
+      cancelVoice();
+    }
     const idx = state.items.findIndex((it) => it.id === id);
     if (idx < 0) return;
     if (notify && closeNative) {
@@ -1243,6 +1298,7 @@
   }
 
   function toggleFold() {
+    if (protectVoice(toggleFold)) return;
     if (state.folded && state.demo.active && state.demo.blocked) return;
     state.demoBlockedForcedFold = false;
     stopTransition(true);
@@ -1723,15 +1779,7 @@
       readerBtn.className = 'sticker-icon-btn sticker-reader-icon-btn';
       readerBtn.hidden = true;
       readerBtn.innerHTML = ICONS.book;
-      const updateReaderHint = () => {
-        const msg = (item.readerAvailable ?? state.readerAvailable)
-          ? 'Open the local Reader'
-          : 'Open a compatible ORRERY app to use Reader.';
-        readerBtn.title = maskText(msg);
-        readerBtn.setAttribute('aria-label', maskText((item.readerAvailable ?? state.readerAvailable) ? 'Open Reader' : 'Reader offline'));
-        readerBtn.style.color = (item.readerAvailable ?? state.readerAvailable) ? 'rgba(255,255,255,0.74)' : 'rgba(255,255,255,0.34)';
-      };
-      updateReaderHint();
+      refreshReaderButton(readerBtn,item);
       readerBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         emit({
@@ -1823,29 +1871,12 @@
       const relayBtn = document.createElement('button');
       relayBtn.type = 'button';
       relayBtn.className = 'sticker-pill-btn sticker-relay-btn';
-      const agent = item.agent ?? state.agent;
-      const peerOnly = !agent || agent === 'Peer Mail';
-      if (peerOnly && !item.readerAvailable) {
-        relayBtn.textContent = maskText('Remote only');
-        relayBtn.disabled = true;
-        relayBtn.title = maskText('Reply to the sender on the originating computer.');
-      } else {
-        const avail = (item.readerAvailable ?? state.readerAvailable);
-        relayBtn.classList.toggle('is-primary', avail);
-        relayBtn.textContent = maskText(peerOnly ? 'Reader ↗' : avail ? 'Relay Reader' : 'Relay offline');
-        relayBtn.title = maskText(peerOnly ? 'Open the sender’s Reader' : avail ? 'Open the local Reader' : 'Open a compatible ORRERY app to use Reader.');
-        relayBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          emit({
-            type: 'open_reader',
-            id: item.id,
-            agent: (item.agent ?? state.agent),
-            eventID: item.eventID || null,
-            eventTime: item.eventTime || null,
-          });
-        });
-      }
-      relayBtn.setAttribute('aria-label', relayBtn.textContent);
+      refreshReaderButton(relayBtn,item);
+      relayBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        emit({ type:'open_reader', id:item.id, agent:item.agent ?? state.agent,
+          eventID:item.eventID || null, eventTime:item.eventTime || null });
+      });
       bodyEl.appendChild(relayBtn);
 
       const attachmentBtn = document.createElement('button');
@@ -1893,6 +1924,7 @@
             <div class="sticker-field-mask" aria-hidden="true" hidden></div>
           </div>
           <button type="button" class="sticker-icon-btn sticker-attach-btn">${ICONS.paperclip}</button>
+          <button type="button" class="sticker-icon-btn sticker-mic" hidden></button>
           <button type="button" class="sticker-icon-btn sticker-send-btn">${ICONS.arrowUp}</button>
         </div>
       `;
@@ -1944,7 +1976,54 @@
         replyEl.querySelector('.sticker-ok-btn').remove();
       }
 
-      let composing = false;
+      let composing = false, edits = 0;
+      const mic = replyEl.querySelector('.sticker-mic');
+      mic.onpointerdown = e => e.preventDefault(); // Keep an uncommitted IME selection intact.
+      mic.onclick = e => {
+        e.stopPropagation();
+        if (voice) { if (voice.item === item) voice.audio.stop(); return; }
+        const available = () => demoKnown && !state.demo.active && !state.demo.blocked &&
+          !document.hidden && !state.folded && state.selected === item.id && state.items.includes(item) &&
+          cardEl.isConnected && !item.needsCutover && item.replyReady !== false && !rt.locked && !rt.picking;
+        if (!available() || mic.disabled) return;
+        function update() {
+          refreshReplyDom(cardEl, item);
+          measureCardMetrics(cardEl, item);
+          updateChainsAfterHeightChange([item.id]);
+          arrangeStack(); applyPositionsToDom(); emitLayoutIfChanged(); checkHasDraft();
+        }
+        if (composing) { rt.voiceError = 'Finish composing first.'; update(); return; }
+        const at = textarea.selectionStart, before = rt.draft, revision = edits;
+        const target = item.agent ?? state.agent;
+        const take = voice = { item, label:'Starting microphone…', recording:false };
+        rt.voiceError = '';
+        take.audio = global.stickerDictation((label, recording) => {
+          if (voice !== take) return;
+          if (!available()) return cancelVoice();
+          take.label = label; take.recording = recording;
+          update();
+        }, (error, text) => {
+          if (voice !== take) return;
+          take.guard?.close();
+          voice = null;
+          if (!cardEl.isConnected) return;
+          if (text && available() && !composing && revision === edits &&
+              target === (item.agent ?? state.agent) && before === rt.draft && textarea.value === before) {
+            if (new TextEncoder().encode(before + text).length > 32768 || text.includes('\\0')) {
+              error = 'Reply too long. Draft kept.';
+            } else {
+              textarea.readOnly = false;
+              textarea.setRangeText(text, at, at, 'end');
+              textarea.dispatchEvent(new Event('input', {bubbles:true}));
+              textarea.focus();
+              return;
+            }
+          }
+          rt.voiceError = error || (text ? 'Reply changed. Draft kept.' : '');
+          update();
+        });
+        update();
+      };
       textarea.addEventListener('compositionstart', () => { composing = true; });
       textarea.addEventListener('compositionend', () => {
         composing = false;
@@ -1961,6 +2040,7 @@
         syncFieldMask(textarea, maskEl);
       });
       textarea.addEventListener('input', () => {
+        edits++; rt.voiceError = '';
         rt.draft = textarea.value;
         refreshReplyDom(cardEl, item);
         measureCardMetrics(cardEl, item);
@@ -2062,6 +2142,7 @@
   });
 
   function renderAll(forceInitial = false) {
+    cancelVoice();
     stopTransition(false);
     root.innerHTML = '';
 
@@ -2126,6 +2207,9 @@
   }
 
   function applyDemo(demoConfig) {
+    demoKnown = typeof demoConfig?.active === 'boolean';
+    if (voice && demoKnown && !demoConfig.active && !demoConfig.blocked) return;
+    cancelVoice();
     const normalized = normalizeDemoState(demoConfig);
     state.demo = normalized.demo;
     state.masker = normalized.masker;
@@ -2133,6 +2217,7 @@
   }
 
   function setReplyStatus(id, status, customMessage) {
+    if (voice?.item.id === id) cancelVoice();
     const item = state.items.find((it) => it.id === id);
     const cardEl = root.querySelector(`.sticker-card[data-id="${CSS.escape(id)}"]`);
     if (!item || !cardEl) return;
@@ -2285,6 +2370,26 @@
     emitLayoutIfChanged();
   }
 
+  function refreshReaderButton(button, item) {
+    const available = item.readerAvailable ?? state.readerAvailable;
+    const hint = available ? 'Open the local Reader' : 'Open a compatible ORRERY app to use Reader.';
+    if (!item.forwardedFrom) {
+      button.title = maskText(hint);
+      button.setAttribute('aria-label', maskText(available ? 'Open Reader' : 'Reader offline'));
+      button.style.color = available ? 'rgba(255,255,255,0.74)' : 'rgba(255,255,255,0.34)';
+      return;
+    }
+    const agent = item.agent ?? state.agent;
+    const peerOnly = !agent || agent === 'Peer Mail';
+    button.disabled = peerOnly && !item.readerAvailable;
+    button.classList.toggle('is-primary', !button.disabled && !!available);
+    button.textContent = maskText(button.disabled ? 'Remote only' : peerOnly ? 'Reader ↗' :
+      available ? 'Relay Reader' : 'Relay offline');
+    button.title = maskText(button.disabled ? 'Reply to the sender on the originating computer.' :
+      peerOnly ? 'Open the sender’s Reader' : hint);
+    button.setAttribute('aria-label', button.textContent);
+  }
+
   function setReaderAvailable(available, id) {
     if (id && state.oneList) {
       const item = state.items.find(it => it.id === id);
@@ -2292,7 +2397,13 @@
       item.readerAvailable = Boolean(available);
     }
     if (!id || !state.oneList) state.readerAvailable = Boolean(available);
-    renderAll(false);
+    // A late Reader response must not replace the editor or interrupt a recording.
+    for (const item of state.items) {
+      if (id && state.oneList && item.id !== id) continue;
+      const card = root.querySelector(`.sticker-card[data-id="${CSS.escape(item.id)}"]`);
+      const button = card?.querySelector('.sticker-reader-icon-btn,.sticker-relay-btn');
+      if (button) refreshReaderButton(button,item);
+    }
   }
 
   function append(batch) {
@@ -2331,6 +2442,8 @@
   }
 
   function render(nextState) {
+    cancelVoice();
+    demoKnown = typeof (nextState.demo || nextState.mask)?.active === 'boolean';
     if (!nextState || typeof nextState !== 'object') return;
     state.oneList = Boolean(nextState.oneList);
     root.classList.toggle('one-list', state.oneList);

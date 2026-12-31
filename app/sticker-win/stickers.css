@@ -911,3 +911,14 @@ body {
   z-index: 40;
   background: rgb(26, 38, 54);
 }
+
+.sticker-mic { right:46px; bottom:7px; width:38px; height:38px; }
+.sticker-mic svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; }
+.sticker-mic[aria-pressed=true] { color:var(--ink-gold); }
+.sticker-reply-box:has(.has-picks) .sticker-mic { right:62px; }
+.sticker-reply-box:has(.sticker-mic:not([hidden])) .sticker-reply-input-wrap { margin-right:102px; }
+.sticker-mic[hidden], .voice-cancel[hidden] { display:none; }
+.voice-cancel { position:absolute;right:0;top:0;height:18px;color:inherit;background:none;border:0;cursor:pointer; }
+.voice-guard { padding:16px;color:white;background:var(--sticker-reply-bg);border:1px solid var(--ink-gold);border-radius:12px; }
+.voice-guard button { display:block;width:100%;height:36px;background:transparent;color:inherit;border:0;cursor:pointer; }
+.voice-guard button:focus-visible { outline:1px solid var(--ink-gold); }

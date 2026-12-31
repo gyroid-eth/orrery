@@ -17,6 +17,7 @@ final class StickerMask {
     private var watcher: DispatchSourceFileSystemObject?
     private var labels = [String:String]()
     private(set) var blocked = false
+    private(set) var allowsVoice = false
     private(set) var photo = false
     static let changed = Notification.Name("StickerMaskChanged")
 
@@ -51,6 +52,9 @@ final class StickerMask {
         }
         let raw = prefs?["orrery.demo.shared.v1"]
         let next = (raw as? String).flatMap { try? JSONDecoder().decode(State.self,from:Data($0.utf8)) }
+        let safe = !unreadable && (data == nil || prefs != nil) &&
+            (raw == nil ? state?.on != true : next?.version == 1 && next?.on == false)
+        if allowsVoice != safe { allowsVoice = safe; notify = true }
         if let next, next.version == 1 {
             guard next != state || blocked else { return }
             state = next

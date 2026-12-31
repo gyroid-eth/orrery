@@ -8,6 +8,16 @@ class VoiceCapture extends AudioWorkletProcessor {
     this.voiceStart=null;
     this.quietFrames=0;
     this.port.onmessage=({data})=>{
+      // A dictation stop must follow all queued PCM, including a short last frame.
+      if(data.mode==='finish' && this.mode==='dictate'){
+        this.mode='pause';
+        if(this.index){
+          this.frame.setUint8(0, Math.sqrt(this.energy/this.index)>0.018?1:0);
+          this.port.postMessage({pcm:this.frame.buffer},[this.frame.buffer]);
+        }
+        this.port.postMessage({drained:true});
+        return;
+      }
       // An older UI can resend monitor while detection is in flight.
       if(this.mode==='pending'&&data.mode==='monitor'&&data.generation===this.generation&&data.clip===this.clip)return;
       if(data.mode==='confirm'&&this.mode!=='pending')return;
