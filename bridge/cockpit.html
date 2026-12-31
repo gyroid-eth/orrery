@@ -15146,7 +15146,15 @@ const spawnDirSearchStatus=document.getElementById('spawnDirSearchStatus');
 let spawnDirPath='',spawnDirHome='',spawnDirBrowsePath='',spawnDirBrowseEpoch=0,spawnDirDefaultEpoch=0;
 let spawnDirChildren=[],spawnDirSearchEpoch=0,spawnDirSearchTimer,spawnDirActive=-1;
 const spawnDirResultPaths=new WeakMap();
-let spawnTreeView,spawnTreeRequest,spawnPendingTree,spawnLaunchTree;
+let spawnTreeView,spawnTreeRequest,spawnPendingTree,spawnLaunchTree,spawnLocalTree;
+function spawnTreeNeedsSelection(){
+  if(!spawnLaunchTree)return false;
+  const {path,checkout}=spawnLaunchTree;
+  return !path||path!==spawnDirPath||!checkout||!['use','create'].includes(checkout.mode)
+    ||!Array.isArray(checkout.owners)||typeof checkout.branch!=='string'
+    ||!/^[a-f0-9]{32}$/.test(checkout.repo)||!/^[a-f0-9]{40}([a-f0-9]{24})?$/.test(checkout.sha)
+    ||spawnCatalog?.worktree_picker!==true||spawnCatalog.runtime_mode==='fresh';
+}
 function resetSpawnTrees(){
   spawnTreeRequest?.abort();
   spawnTreeView?.remove();
@@ -15453,7 +15461,7 @@ function chooseSpawnMachine(slug){
   if(spawnFormIsBusy())return;
   if(slug===spawnMachineSlug)return;
   spawnSpeed.reset();
-  if(!spawnMachineSlug&&slug){spawnLocalDir=spawnDirPath;spawnLocalChoices=spawnLocalToolState();}
+  if(!spawnMachineSlug&&slug){spawnLocalDir=spawnDirPath;spawnLocalTree=spawnLaunchTree;spawnLocalChoices=spawnLocalToolState();}
   if(spawnMachineMenu.matches(':popover-open'))spawnMachineMenu.hidePopover();
   for(const menu of [spawnComputerMenu,spawnBrowserMenu])if(menu.matches(':popover-open'))menu.hidePopover();
   dismissSpawnSheet();
@@ -15476,7 +15484,7 @@ function chooseSpawnMachine(slug){
   spawnTools.hidden=Boolean(slug);
   paintSpawnMachines();
   if(!slug){
-    spawnDirPath=spawnLocalDir;renderSpawnDirPath();
+    spawnDirPath=spawnLocalDir;spawnLaunchTree=spawnLocalTree;renderSpawnDirPath();
     const saved=spawnLocalChoices;spawnLocalChoices=null;
     if(saved){
       spawnComputerMode=saved.computerMode;spawnComputerChosen=saved.computerChosen;
@@ -16892,12 +16900,13 @@ function updateSpawnAvailability(){
   const egoState=(spawnCatalog&&spawnCatalog.browser&&spawnCatalog.browser.ego)||{};
   const egoBlocked=spawnEgoNotice;
   egoBlocked.hidden=!egoState.reason;egoBlocked.textContent=egoState.reason||'';
-  const message=spawnProblem||issue||[workspaceNotice,computerNotice,browserNotice,egoNotice].filter(Boolean).join(' ');
+  const reselect=spawnTreeNeedsSelection();
+  const message=reselect?'Choose the worktree again in Folder.':spawnProblem||issue||[workspaceNotice,computerNotice,browserNotice,egoNotice].filter(Boolean).join(' ');
   const busy=spawnFormIsBusy();
   if(busy)spawnForm.setAttribute('aria-busy','true');
   else spawnForm.removeAttribute('aria-busy');
   spawnTask.readOnly=busy;
-  spawnSubmit.disabled=Boolean(spawnAttempt)||!spawnTask.value.trim()||!harness||Boolean(missingEffort)||spawnBrowserBlocked()||workspaceDenied||egoMissing
+  spawnSubmit.disabled=reselect||Boolean(spawnAttempt)||!spawnTask.value.trim()||!harness||Boolean(missingEffort)||spawnBrowserBlocked()||workspaceDenied||egoMissing
     ||Boolean(selScientist&&!spawnAdjective.value.trim());
   spawnDiscardDraft.disabled=busy;spawnDiscardDraft.hidden=spawnShownDraft===null;
   spawnStatus.textContent=message;spawnStatus.title=message;spawnStatus.hidden=!message;
@@ -17418,7 +17427,8 @@ function saveSpawnDraft(){
   // Keep only editable draft fields in this viewer's storage.
   spawnShownDraft=JSON.stringify({
     task:spawnTask.value,role:spawnRole.value,adjective:spawnAdjective.value,scientist:selScientist,
-    dir:(typeof spawnRemoteMode==='function'&&spawnRemoteMode())?spawnLocalDir:spawnDirPath,selection,
+    dir:spawnRemoteMode()?spawnLocalDir:spawnDirPath,selection,
+    tree:(spawnRemoteMode()?spawnLocalTree:spawnLaunchTree)||undefined,
   });
   writeSpawnDraft(spawnShownDraft);
   if((typeof spawnRemoteMode!=='function'||!spawnRemoteMode())&&spawnDiscardDraft.hidden){
@@ -17496,8 +17506,12 @@ function prepareSpawnForm(raw,task=''){
   selScientist=spawnDraftText(draft?.scientist);
   ++spawnNameChoiceRequest;spawnFreeAdjectives=[];
   ++spawnDirDefaultEpoch;
-  spawnLaunchTree=null;
-  spawnDirPath=spawnDraftText(draft?.dir);renderSpawnDirPath();
+  spawnLocalTree=null;
+  spawnDirPath=spawnDraftText(draft?.dir);
+  spawnLaunchTree=draft && Object.hasOwn(draft,'tree')
+    ? {path:draft.tree?.path,checkout:draft.tree?.checkout,label:spawnDraftText(draft.tree?.label,'Choose folder')}
+    : null;
+  renderSpawnDirPath();
   spawnProblem='';spawnChooseAgain=false;
   selProvider=selModel=selEffort=selFamily=selHarness=selUrlIndex=selUrlKey=spawnToolsRoute=null;
   spawnBrowserChosen=false;
@@ -17808,7 +17822,7 @@ async function submitSpawn(event){
     await submitRemoteSpawn();
     return;
   }
-  if(spawnAttempt||!spawnTask.value.trim()||spawnBrowserBlocked()||(selScientist&&!spawnAdjective.value.trim()))return;
+  if(spawnTreeNeedsSelection()||spawnAttempt||!spawnTask.value.trim()||spawnBrowserBlocked()||(selScientist&&!spawnAdjective.value.trim()))return;
   const p=providerById(selProvider),model=selectedSpawnModel();
   if(!p||!model||!SpawnPicker.harnesses(p,model).some(h=>h.id===selHarness&&h.available)||spawnExplicitEffortMissing(p,selModel))return;
   if(!spawnTools.hidden&&spawnBrowserMode==='ego'&&egoChoiceNotice(spawnEgoCatalog(),spawnBrowserAuth,spawnBrowserProfile)){
