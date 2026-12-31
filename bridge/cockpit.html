@@ -1543,6 +1543,8 @@
   .prompt-file-icon{width:14px;height:16px;color:var(--ink-dim);flex:none}
   .prompt-file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--rail-sans)}
   #promptFiles .prompt-attachment{max-width:min(340px,100%);height:30px}
+  #promptFiles .prompt-attachment:has(.paste-status){height:auto;min-height:30px}
+  .paste-status{white-space:normal;font:11px/1.25 var(--rail-sans);flex:0 1 auto}
   .prompt-upload-track{appearance:none;width:78px;min-width:36px;height:4px;border:0;border-radius:4px;background:var(--hair);overflow:hidden}
   .prompt-upload-track::-webkit-progress-bar{background:transparent}
   .prompt-upload-track::-webkit-progress-value{background:var(--amber)}
@@ -3369,6 +3371,7 @@
 <script src="prompt_recipients.js"></script>
 <script src="prompt_attachments.js"></script>
 <script src="pasted_image.js"></script>
+<script src="pasted_share.js"></script>
 <script>
 /* ════════════════════════════════════════════════════════════════════
    LIVE TERMINAL — WS protocol v2. One same-origin backend supplies
@@ -18903,6 +18906,11 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
   let release,answered=false;
   try{
     release=await beginBackendOperation(records.length>1?'batch send':'send');
+    const sharing=globalThis.OrreryPasteShare?.has(entries);
+    if(sharing&&(!OrreryPasteShare.owns(entries)||records.length!==1||records[0].name!==activeSession()||steerTarget)){
+      showToast('Send shared images to their original conversation only.',true);
+      return records.map(r=>({name:r.name,status:'refused'}));
+    }
     let batchImages;
     if(explicit&&options.pinReader){
       const image=deliveryReader.captureImageRegionPreflight();
@@ -18912,7 +18920,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           records.every(r=>sameRecipient(r,r.target)&&!modelSwitch.holds(r.name)&&!modelSwitch.switching(r.name)&&
             !readerApproval?.waiting?.().has(r.name)&&(!r.target||!readerApproval?.question(r.target)&&
               readerApproval?.asked?.()?.paneId!==r.target.paneId));
-        batchImages=await image.prepareCrops({readOnly:true,stillOwnsDraft:current});
+        batchImages=await image.prepareCrops({readOnly:true,stillOwnsDraft:current,pasteEntries:entries});
         if(batchImages.error){
           const plan=await offerImageText(deliveryReader,batchImages,records.map(r=>r.name).join(', '),current);
           if(plan&&current()){
@@ -18998,7 +19006,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
               if(!regionValid())throw Error('Recipient changed. Draft kept.');
             });
           const prepared=await imageRegionPreflight.prepareCrops({
-            program:record.vocabulary.program,upload:list=>{cropPreviews.push(...list);return uploadCrop(list);},stillOwnsDraft:regionValid});
+            program:record.vocabulary.program,pasteEntries:entries,upload:list=>{cropPreviews.push(...list);return uploadCrop(list);},stillOwnsDraft:regionValid});
           if(!prepared||prepared.error||!regionValid()){
             const plan=await offerImageText(deliveryReader,prepared,record.name,regionValid);
             if(!plan){problem=prepared?.error||'Could not prepare the image crop. Draft kept.';continue;}
@@ -19164,6 +19172,11 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(textOnly&&(!textOnly.current()||!(options.pinReader?pinsReady():regionValid()))){
           problem='Recipient or draft changed. Draft kept.';continue;
         }
+        if(sharing&&!textOnly&&!inkTicket){
+          try{inkTicket=await OrreryPasteShare.claim(entries,[]);}
+          catch(error){problem=error.message;continue;}
+          if(!valid()||!ownsDraft()){problem='Draft changed. Review before sending.';continue;}
+        }
         receipt=trackPrompt(target,text,display,textOnly?[]:[...entries,...cropPreviews],records.length===1&&!options.pendingPrompt,readReply);
         const onLate=late=>{
           if(options.sticker){
@@ -19207,7 +19220,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           if(fallback&&native)message.mode='queue';
           reply=await requestComposerInput(target,message,onLate);
         }
-        if(!documentNotes&&!options.sticker&&!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
+        if(!inkTicket&&!documentNotes&&!options.sticker&&!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
           const recovered=await recoverComposerTarget(record,target,connection,stillValid);
           if(recovered&&recovered.pane.meta.sessionId===target.tmuxSessionId){
             target=recovered;
@@ -19217,7 +19230,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         status=reply.status;reason=reply.reason;detail=reply.detail;
         if(status==='accepted'&&inkTicket)window.dispatchEvent(new CustomEvent('ink-taken',{detail:inkTicket}));
         if(status==='accepted'&&!textOnly&&imageRegionPreflight)imageRegionPreflight.markSent?.();
-        if(status==='accepted'&&message.mode==='queue')queueAction=async mode=>{
+        if(!inkTicket&&status==='accepted'&&message.mode==='queue')queueAction=async mode=>{
           if(socket!==target.socket||!sameSteerTarget(target,captureComposerTarget(target.paneId)))return 'refused';
           return (await requestComposerInput(target,{type:'submit-prompt',mode,data:text})).status;
         };
@@ -20855,7 +20868,7 @@ async function pinMessage(reader,quote,summary,entries,current,upload,cropPrevie
     agentKey:tab.key,source:window.peerImageHistory?.(tab,current)}):null;
   const save=list=>{check();cropPreviews.push(...list);return upload(list);};
   const crops=batchImages?await batchImages.write(save,current):
-    image&&await image.prepareCrops({upload:save,stillOwnsDraft:current,peerCrop});
+    image&&await image.prepareCrops({upload:save,stillOwnsDraft:current,peerCrop,pasteEntries:tab?undefined:entries});
   if(crops?.error){
     const plan=onText&&await offerImageText(reader,crops,tab?tab.name+' · '+tab.machine:quote.agent,current);
     if(!plan)throw Error(crops.error);
@@ -20999,6 +21012,9 @@ function sendPrompt(opts={}){
   if(promptBusy||promptFiles.pending)return;
   const draft=promptInput.value;
   const entries=promptFiles.entries;
+  if(globalThis.OrreryPasteShare?.has(entries)&&(activeRemoteTab()||promptRecipients.hasRemote())){
+    showToast('Shared images belong to the original local conversation.',true);return;
+  }
   const documentQuote=readerReply?.document,documentNotes=Array.isArray(documentQuote?.quotes);
   const pdfRegionPreflight=readerReply?.capturePdfRegionPreflight?.();
   const imageRegionPreflight=readerReply?.captureImageRegionPreflight?.();

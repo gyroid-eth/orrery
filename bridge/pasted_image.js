@@ -138,9 +138,14 @@ window.OrreryPastedImage=(()=>{
   }
   function remove(entry){
     const notes=linked(entry.pasteId);
+    const shared=window.OrreryPasteShare?.removal(entry,notes.length>0);
     if(notes.length){
       const reader=pinDeck.reader;
       if(!pinDeck.enabled()||reader.pinBusy()||!confirm('Remove this image and its notes and drawings?'))return false;
+    }
+    if(shared){shared();return false;}
+    if(notes.length){
+      const reader=pinDeck.reader;
       for(const note of notes.reverse())reader.removeNote(reader.notes.indexOf(note));
       if(linked(entry.pasteId).length)return false;
     }
@@ -148,5 +153,5 @@ window.OrreryPastedImage=(()=>{
     return true;
   }
   function refresh(){if(active&&!active.current())close();}
-  return {open,remove,crop,pasted,matches,close,reopen,refresh};
+  return {decode,digest,linked,open,remove,crop,pasted,matches,close,reopen,refresh};
 })();
