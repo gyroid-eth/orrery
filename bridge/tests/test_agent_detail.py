@@ -607,7 +607,7 @@ def test_refusal_is_keyed_by_identity_not_display_name():
     assert markup.count(remote_refusal) == 1
 
 
-CHANGE_HELPER = '''
+CHANGE_HELPER = SOURCE[SOURCE.index("function permissionExpected("):SOURCE.index("function paintSwitchChoice(")] + '''
 const permissionRefusals=new Map();
 function permissionRefusalKey(agent){
   if(!agent)return '';

@@ -2449,9 +2449,9 @@
   .telemetry-physics-param .settings-range{height:15px}
 /* The switcher shares the model list's edges and leaves the launch form alone. */
 #spawnOverlay.spawn-switching #spawnModelSheet:has(#switchPermissions .sw-fold[aria-expanded=true]) .spawn-sheet-in,
-#spawnOverlay.spawn-switching #spawnModelSheet:has(#switchPermissions.ready:not([hidden])) .spawn-sheet-in{height:auto}
-#spawnOverlay.spawn-switching #spawnModelSheet:has(#switchReview:not([hidden])) .spawn-sheet-in{height:auto}
-#spawnOverlay.spawn-switching #spawnModelSheet:has(#switchPermissions:not([hidden])) .spawn-model-scroll{min-height:74px}
+#spawnOverlay.spawn-switching #spawnModelSheet:has(#switchPermissions.ready:not([data-off-permissions])) .spawn-sheet-in{height:auto}
+#spawnOverlay.spawn-switching #spawnModelSheet:has(#switchReview:not([data-off-review])) .spawn-sheet-in{height:auto}
+#spawnOverlay.spawn-switching #spawnModelSheet:has(#switchPermissions:not([data-off-permissions])) .spawn-model-scroll{min-height:74px}
 #switchPermissions{--switch-edge:12px;--switch-ease:cubic-bezier(.18,.82,.24,1);margin-top:8px;border-top:1px solid var(--hair);font:13px/1.4 var(--rail-sans);flex:none;color:var(--ink)}
 #switchPermissions button{border:none;background:none;color:inherit;font:inherit;cursor:pointer;min-height:32px;border-radius:7px;padding:0 var(--switch-edge)}
 #switchPermissions button:not(:disabled):hover{background:rgba(160,150,135,.1)}
@@ -2484,7 +2484,7 @@
 #switchReview .sw-pair span{margin-left:auto;color:var(--ink-dim)}
 #switchReview .sw-pair b{color:var(--amber);font-weight:500}
 #switchReview footer{display:flex;justify-content:flex-end;gap:12px;margin-top:14px}
-#spawnModelSheet .spawn-sheet-in:has(#switchReview:not([hidden]))>:not(#switchReview){display:none!important}
+#spawnModelSheet .spawn-sheet-in:has(#switchReview:not([data-off-review]))>:not(#switchReview){display:none!important}
 @media(prefers-reduced-motion:reduce){#switchPermissions *{transition:none!important}}
 
 </style>
