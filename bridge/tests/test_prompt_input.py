@@ -2479,6 +2479,40 @@ def test_codex_queue_with_upper_rule_keeps_working_proof():
     assert not submission._codex_running(rows[1:], rows[1:], steer=True)
 
 
+@pytest.mark.parametrize('wrapped', [False, True])
+@pytest.mark.parametrize('background', [False, True])
+def test_agy_queue_in_narrow_pane(tmp_path, wrapped, background):
+    rule = '─' * 80
+    body = 'テスト用の資料に投稿してって依頼するだけじゃないの？'
+    queue = ['▸ ' + body + ' (alt+m to send', 'immediately)']
+    if wrapped:
+        queue = ['▸ ' + body[:12], body[12:] + ' (alt+m to', 'send immediately)']
+    tasks = ['  ● [22:24:51] "fixture... running', rule] if background else []
+    above = ['⢸ Calling MCP tool...', *queue, rule]
+    lines = [*above, '> ', rule, *tasks, 'accept-edits · Fixture · high']
+    meta = native_meta({'meta': [str(len(above)), '0', '2', '1', 'agy']}, generation=11)
+    view = submission.frame(meta + '\t', lines, '%1', steer=True, steer_question_blocked=lambda _: False)
+    assert view.native_queue_ready and view.steer_draft_visible and view.empty
+    assert view.queued_prompt == body and view.queue_rows == (body,)
+    assert view.agy_queued_spinner
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux', history_dir=tmp_path))
+    process = (202, 'born', 'shell', 'agy')
+    info = {}
+    before = replace(view, running=True, queued_prompt=None, queue_rows=())
+    bridge._remember_tail('%1', before, view, process, body, info)
+    assert bridge._proven_tail('%1', view, process, body, info)
+    changed = replace(view, key_state='12:' + view.key_state.partition(':')[2])
+    assert bridge._proven_tail('%1', changed, process, body, info)
+
+
+@pytest.mark.parametrize('body', [['▸ First', '▸ Second'], ['▸ First…'], ['▸ First...'], ['▸ First', '...']])
+def test_agy_ambiguous_wrapped_queue_never_issues_receipt(body):
+    rule = '─' * 80
+    rows = ['⢸ Working...', *body, '(alt+m to send', 'immediately)', rule]
+    for group in (False, True):
+        assert submission.queued_prompt('agy', rows, [rule, 'auto · Fixture'], group=group) is None
+
+
 @pytest.mark.parametrize('tip', [[], ['└ Tip: Shortcut']])
 def test_agy_queue_with_mode_footer(tip):
     rule = '─' * 64
@@ -2489,6 +2523,8 @@ def test_agy_queue_with_mode_footer(tip):
     assert submission.queued_prompt('agy', rows[:-1], tail) is None
     assert submission.queued_prompt('agy', [*rows[:-2], '▸ First', *rows[-2:]], tail) is None
     assert submission.queued_prompt('agy', rows, [rule, 'Unrelated']) is None
+    for invalid in (['Unknown', rule], ['● [12:00:00] tool running'], [rule]):
+        assert submission.queued_prompt('agy', rows, [rule, *invalid, tail[-1]]) is None
 
 
 @pytest.mark.parametrize('rows,below,hint,running', [
@@ -3448,13 +3484,20 @@ def test_clipped_queue_requires_observed_append_and_unchanged_generation(tmp_pat
     pane, process, wire = '%1', (202, 'born', 'shell', editor), 'Review attachment @fixture'
     before = submission.Frame(tmp_path/'socket', 100, pane, 200, '', False,
                               editor=editor, running=True, native_queue_ready=True, key_state='10:fixture')
-    view = replace(before, queue_rows=('Review'+ellipsis if ellipsis else wire,), key_state='11:fixture')
+    state = '11:100:%1:$1:@1:200:8:2:80:24:0:0:0'
+    view = replace(before, queue_rows=('Review'+ellipsis if ellipsis else wire,), key_state=state,
+                   queued_prompt=None if ellipsis else wire)
     info = {}
     bridge._remember_tail(pane, before, view, process, wire, info)
     assert bridge._proven_tail(pane, view, process, wire, info)
     assert not bridge._proven_tail(pane, view, process, wire, {})
     assert not bridge._proven_tail(pane, view, process, wire+'!', info)
-    for change in [dict(key_state='12:fixture'), dict(process=201), dict(turn_marker='new'),
+    redraw = state.replace('11:', '12:').replace(':8:', ':9:')
+    assert bridge._proven_tail(pane, replace(view, key_state=redraw), process, wire, info) == (not ellipsis)
+    for suffix in ('1:0:0', '0:1:0', '0:0:1'):
+        assert not bridge._proven_tail(pane, replace(view, key_state=redraw[:-5]+suffix), process, wire, info)
+    for change in [dict(key_state=redraw.replace('@1', '@2')), dict(key_state=redraw.replace('12:', '10:')),
+                   dict(key_state=redraw.replace(':80:', ':79:')), dict(process=201), dict(turn_marker='new'),
                    dict(queue_rows=('Manual', *view.queue_rows))]:
         assert not bridge._proven_tail(pane, replace(view, **change), process, wire, info)
     clash = replace(before, queue_rows=view.queue_rows)
@@ -3464,9 +3507,11 @@ def test_clipped_queue_requires_observed_append_and_unchanged_generation(tmp_pat
 
 
 async def run_codex_promote(monkeypatch, tmp_path, text, *, redraw_every=0, end_turn=False, fixture='codex-0.180-promote.json',
-                            look_only=False, earlier=False):
-    """Promote a queued prompt in frames captured from Codex 0.180 (or dsh), one per state."""
-    frames = json.loads((Path(__file__).with_name('fixtures') / fixture).read_text(encoding='utf-8'))
+                            look_only=False, earlier=False, change=None, after_send=None):
+    """Exercise native promotion in captured Codex/dsh frames or an 80-column agy pane."""
+    agy = fixture == 'agy'
+    if not agy:
+        frames = json.loads((Path(__file__).with_name('fixtures') / fixture).read_text(encoding='utf-8'))
     bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux', history_dir=tmp_path))
     bridge.master_fd = 100
     monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
@@ -3474,6 +3519,7 @@ async def run_codex_promote(monkeypatch, tmp_path, text, *, redraw_every=0, end_
     monkeypatch.setattr(submission, 'POLL', .001)
     monkeypatch.setattr(submission, 'TIMEOUT', .3)
     state, keys, checks = 'queued', [], 0
+    sent_captures = []
 
     def redraw():
         bridge._approval_revisions['%1'] = bridge._approval_revisions.get('%1', 0) + 1
@@ -3488,6 +3534,31 @@ async def run_codex_promote(monkeypatch, tmp_path, text, *, redraw_every=0, end_
     monkeypatch.setattr(submission, 'steer_process', process)
 
     def screen():
+        if agy:
+            rule = '─' * 80
+            generation = bridge._approval_revisions.get('%1', 0)
+            rows = ['> Original turn', '⢸ Calling MCP tool...']
+            if generation:
+                rows[1:] = ['● Ran (fixture)', '⣯ Thinking...']
+                if change == 'turn':
+                    rows[0] = '> New turn'
+                if change == 'ended':
+                    rows[-1] = '● Done'
+                if change == 'multiple':
+                    rows.append('▸ Other')
+            if state == 'queued':
+                body = 'Other' if generation and change == 'body' else text
+                rows.extend(['▸ ' + body + ' (alt+m to send', 'immediately)'])
+            elif after_send == 'multiple':
+                rows.extend(['▸ First', '▸ Second (alt+m to send immediately)'])
+            elif after_send == 'clipped':
+                rows.append('▸ Other… (alt+m to send immediately)')
+            y = len(rows) + 1
+            rows.extend([rule, '> ', rule, '  ● [22:24:51] "fixture... running', rule, 'accept-edits · Fixture · high'])
+            if state == 'sent' and after_send == 'footer':
+                rows[-2] = 'Unrecognized status'
+            return dict(meta=[str(y), '0', '2', '1', 'agy', '0',
+                              f'{generation}:100:%1:$1:@1:200:{y}:2:80:24:0:0:0', ''], lines=rows)
         frame = frames[state]
         lines = [row.replace('Check this', text) for row in frame['lines']]
         y, mode, x, *rest = frame['meta']
@@ -3523,10 +3594,14 @@ async def run_codex_promote(monkeypatch, tmp_path, text, *, redraw_every=0, end_
             rows = [native_meta(screen())]
         elif args[0] == 'capture-pane':
             rows = screen()['lines']
+            if agy and state == 'sent':
+                if after_send == 'broken' or (after_send == 'recover' and not sent_captures):
+                    rows[2] = '▸ Partial'
+                sent_captures.append(True)
         else:
             assert args[0] == 'send-keys'
             keys.append(args[-1])
-            state = {'S-Left': 'recalled', 'C-m': 'sent'}[args[-1]]
+            state = {'S-Left': 'recalled', 'C-m': 'sent', 'M-m': 'sent'}[args[-1]]
             redraw()
         pending = bridge._pending_blocks.popleft()
         bridge._bounded_blocks.pop(pending)
@@ -3537,13 +3612,18 @@ async def run_codex_promote(monkeypatch, tmp_path, text, *, redraw_every=0, end_
     snapshot = screen()
     view = submission.frame(native_meta(snapshot), snapshot['lines'], '%1', steer=True)
     diagnostics = {}
+    if agy:
+        assert view.turn_marker == '> Original turn' and view.turn_seconds is None
     wire = text + ' ' if set('@$:\\') & set(text.split()[-1]) else text
     bridge._remember_tail('%1', replace(view, queue_rows=view.queue_rows[:-1]), view, process(view), wire, diagnostics)
     shown = await bridge.submit_prompt('%1', text, mode='queue-status', diagnostics=diagnostics)
     assert not keys
     if look_only:
         return shown, None, keys
-    return shown, await bridge.submit_prompt('%1', text, mode='promote', diagnostics=diagnostics), keys
+    result = await bridge.submit_prompt('%1', text, mode='promote', diagnostics=diagnostics)
+    if after_send:
+        assert len(sent_captures) >= 2
+    return shown, result, keys
 
 
 @pytest.mark.asyncio
@@ -3561,8 +3641,24 @@ async def test_codex_two_items_recalls_only_latest(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize('redraw_every', [0, 1])
 async def test_codex_promotes_a_queued_prompt_while_it_redraws(monkeypatch, tmp_path, redraw_every):
-    expected = ('refused','refused',[]) if redraw_every else ('accepted','accepted',['S-Left','C-m'])
+    expected = ('accepted', 'accepted', ['S-Left', 'C-m'])
     assert await run_codex_promote(monkeypatch, tmp_path, 'Check this', redraw_every=redraw_every) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', [None, 'body', 'multiple', 'ended', 'turn'])
+async def test_agy_promote_during_redraw(monkeypatch, tmp_path, change):
+    result = await run_codex_promote(monkeypatch, tmp_path, 'テスト用の資料に投稿してって依頼するだけじゃないの？',
+                                     fixture='agy', redraw_every=1, change=change)
+    assert result == (('refused', 'refused', []) if change else ('accepted', 'accepted', ['M-m']))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('after_send', ['multiple', 'clipped', 'footer', 'broken', 'recover'])
+async def test_agy_promotion_needs_confirmed_empty_queue(monkeypatch, tmp_path, after_send):
+    result = await run_codex_promote(monkeypatch, tmp_path, 'Check this', fixture='agy',
+                                     redraw_every=1, after_send=after_send)
+    assert result == ('accepted', 'accepted' if after_send == 'recover' else 'unknown', ['M-m'])
 
 
 @pytest.mark.asyncio
@@ -3572,9 +3668,11 @@ async def test_codex_does_not_recall_a_prompt_that_opens_a_completion(monkeypatc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('redraw_every', [0, 1])
 @pytest.mark.parametrize('text,shown', [('Check this', 'accepted'), ('Pay in $', 'accepted'), ('Ask @MemberB', 'refused')])
-async def test_dsh_offers_to_promote_only_a_prompt_without_a_completion(monkeypatch, tmp_path, text, shown):
-    result = await run_codex_promote(monkeypatch, tmp_path, text, fixture='dsh-promote.json', look_only=True)
+async def test_dsh_offers_to_promote_only_a_prompt_without_a_completion(monkeypatch, tmp_path, text, shown, redraw_every):
+    result = await run_codex_promote(monkeypatch, tmp_path, text, fixture='dsh-promote.json', look_only=True,
+                                     redraw_every=redraw_every)
     assert result == (shown, None, [])
 
 

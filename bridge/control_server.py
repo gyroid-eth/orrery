@@ -2008,21 +2008,35 @@ class TmuxControlBridge:
         if (not prefix or not text.startswith(prefix) or not clipped and text.rstrip(' ') != tail
                 or any(row.startswith(prefix) for row in rows[:-1])):
             return
-        # Even a complete label could be recalled and requeued manually.
-        # Without a stable native item ID any pane output invalidates it.
+        # A clipped label cannot distinguish different prompts with the same prefix.
         if len(self._queue_receipts) >= 64:
             self._queue_receipts.pop(next(iter(self._queue_receipts)))
         token = uuid.uuid4().hex
         self._queue_receipts[pane_id] = (token, time.monotonic() + 180,
             self._queue_signature(view, process, self._incarnation, text), view.key_state,
-            view.turn_seconds, time.monotonic())
+            view.turn_seconds, time.monotonic(), not clipped and view.queued_prompt == tail)
         diagnostics['queueId'] = token
+
+    @staticmethod
+    def _queue_screen_matches(previous, view, complete):
+        old = previous.split(':')
+        new = (view.key_state or '').split(':')
+        if (len(old) != 13 or len(new) != 13 or not view.has_output_generation
+                or old[-3:] != ['0', '0', '0'] or new[-3:] != old[-3:]):
+            return False
+        if old == new:
+            return True
+        # Only a fully visible tail survives output and vertical cursor movement.
+        # The actual key still compares the entire fresh tmux state atomically.
+        return (complete and view.queued_prompt == view.queue_rows[-1]
+                and old[1:6] == new[1:6] and old[7:] == new[7:]
+                and int(new[0]) > int(old[0]))
 
     def _proven_tail(self, pane_id, view, process, text, diagnostics):
         stamp = self._queue_receipts.get(pane_id)
         return (stamp and stamp[0] == (diagnostics or {}).get('queueId')
                 and time.monotonic() < stamp[1] and stamp[2] == self._queue_signature(view, process, self._incarnation, text)
-                and stamp[3] == view.key_state
+                and self._queue_screen_matches(stamp[3], view, stamp[6])
                 and self._same_clock(stamp[4], view, stamp[5]))
 
     async def submit_prompt(self, pane_id: str, text: str, *, diagnostics=None,
@@ -2721,6 +2735,7 @@ class TmuxControlBridge:
                 view = await capture()
                 if (view and view.identity == before.identity and view.editor == before.editor
                         and view.empty and view.queue_rows == before.queue_rows[:-1]
+                        and (view.editor != 'agy' or view.agy_queue_empty)
                         and view.queued_prompt != text):
                     return 'accepted'
                 await asyncio.sleep(submission.POLL)

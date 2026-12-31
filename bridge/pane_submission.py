@@ -274,6 +274,7 @@ class Frame(_core.FrameProperties):
     # Rows of a scrolled Antigravity draft: those hidden above and those shown.
     draft_rows: int | None = None
     agy_queued_spinner: bool = False
+    agy_queue_empty: bool = False
 
 
 def plain_steer_text(text):
@@ -332,30 +333,74 @@ def _codex_queued_prompt(above, *, group=False):
     return None
 
 
+def _agy_queue_footer(tail, framed, *, empty=False):
+    if len(tail) < 2 or not BORDER.fullmatch(tail[0]):
+        return False
+    i = 1
+    while i < len(tail) and _core.AGY_TOOL_RUNNING.fullmatch(tail[i]):
+        i += 1
+    if i > 1:
+        if i >= len(tail) or not BORDER.fullmatch(tail[i]):
+            return False
+        i += 1
+    if i >= len(tail):
+        return False
+    if tail[i].startswith(CLAUDE_QUEUE_HINT):
+        return not empty
+    return bool(framed and AGY_MODE.match(tail[i]))
+
+
+def _agy_queue_empty(above, tail):
+    """After Alt+M, require an intact spinner-to-editor gap, not a failed parse."""
+    if not above or not BORDER.fullmatch(above[-1].strip()) or not _agy_queue_footer(tail, True, empty=True):
+        return False
+    rows = above[:-1]
+    if rows and rows[-1].strip().startswith('└ Tip: '):
+        rows = rows[:-1]
+    return bool(rows and AGY_SPINNER.fullmatch(rows[-1].strip()))
+
+
+def _agy_queue_item(rows):
+    """The spinner and optional Tip must lead directly into one complete item."""
+    spinner = next((i for i in reversed(range(len(rows))) if AGY_SPINNER.fullmatch(rows[i])), None)
+    if spinner is None:
+        return None
+    item = rows[spinner + 1:]
+    if item and item[0].startswith('└ Tip: '):
+        item.pop(0)
+    if not item or not item[0].startswith('▸ ') or sum(row.count('▸') for row in item) != 1:
+        return None
+    # Wrap between words, but don't insert a space inside Japanese text.
+    text = item[0][2:]
+    for row in item[1:]:
+        if not row or not text:
+            return None
+        join = '' if east_asian_width(text[-1]) in 'WF' and row[0] != '(' else ' '
+        text += join + row
+    hint = ' (alt+m to send immediately)'
+    if not text.endswith(hint):
+        return None
+    body = text[:-len(hint)].rstrip()
+    if body and '…' not in body and '...' not in body:
+        return body
+    return None
+
+
 def queued_prompt(editor, above, tail, *, group=False):
     """Return a fully visible native queue tail with an unambiguous key."""
     if editor == 'codex':
         return _codex_queued_prompt(above, group=group)
-    rows = [row.strip() for row in above if row.strip()]
     if editor == 'agy':
-        hint = ' (alt+m to send immediately)'
+        rows = [row.strip() for row in above]
         framed = rows and BORDER.fullmatch(rows[-1])
         if framed:
             rows.pop()
         # 1.6.4 shows the Alt+M hint on the item but only the mode below.
-        mode_footer = (framed and len(tail) >= 2 and BORDER.fullmatch(tail[0]) and AGY_MODE.match(tail[1]))
-        if len(rows) > 2 and rows[-2].startswith('└ Tip: '):
-            rows.pop(-2)
-        if (len(rows) > 1 and AGY_SPINNER.fullmatch(rows[-2])
-                and rows[-1].startswith('▸ ') and rows[-1].endswith(hint)
-                and (mode_footer or any(row.startswith(CLAUDE_QUEUE_HINT) for row in tail[1:]))):
-            text = rows[-1][2:-len(hint)].rstrip()
-            if group:
-                return (text,)
-            if not text.endswith(('…', '...')):
-                return text
+        if _agy_queue_footer(tail, framed) and (body := _agy_queue_item(rows)):
+            return (body,) if group else body
         return None
     # Alt+Up also retracts steer items, displayed in another group.
+    rows = [row.strip() for row in above if row.strip()]
     if editor != 'dsh' or '⚡ Steer · delivered next' in rows:
         return None
     header = '⏳ Queued · delivered after the turn'
@@ -1001,7 +1046,10 @@ class _CockpitParser(_core.ScreenParser):
         # agy counts hidden rows separately from the visible rows through the caret.
         draft_rows = int(composer.scroll_marker[1]) + len(body) if composer.scroll_marker else None
         return dict(running=running, bash_mode=glyph == '!', steer_editor=bool(steer_editor),
-                    agy_queued_spinner=editor == 'agy' and _agy_queued_spinner(plain, start) is not None,
+                    agy_queue_empty=editor == 'agy' and native_queue_ready and _agy_queue_empty(activity, tail),
+                    # A parsed agy item already proves the spinner above all wrapped rows.
+                    agy_queued_spinner=editor == 'agy' and (
+                        bool(pending_rows) or _agy_queued_spinner(plain, start) is not None),
                     steer_draft_visible=steer_draft_visible, native_queue_ready=bool(native_queue_ready),
                     queue_rows=pending_rows, turn_seconds=elapsed, turn_marker=next((r for r in reversed(plain[:start])
                         if r.startswith(('› ', '❯ ', '> '))), ''),
