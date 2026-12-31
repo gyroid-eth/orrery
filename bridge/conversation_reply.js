@@ -224,13 +224,14 @@
     function files(list=[]){return list.map(({preview,...file})=>file);}
     function snapshot(){
       return {revision:crypto.randomUUID(),...record.legacy,collapsed,pending,
-        notes:reader.notes.map(n=>({pinSource:n.pinSource,path:n.path,heading:n.heading,text:n.text,comment:n.comment,around:n.around,mark:n.mark,
+        notes:reader.notes.map(n=>({pasteNoteId:n.pasteNoteId,pinSource:n.pinSource,path:n.path,heading:n.heading,text:n.text,comment:n.comment,around:n.around,mark:n.mark,
           attachments:files(n.attachments),image:root.OrreryImageRegionNote?.snapshot?.(n.imageRegionProof),
           pdf:root.OrreryPdfRegionNote?.snapshot?.(n.pdfRegionProof,typeof key==='object')}))};
     }
     function save(inkOnly=false){
       if(restoring||!key)return;
       attachments.syncPreviews?.(reader.notes);
+      root.OrreryPasteShare?.edited();
       if(!reader.hasReference)pending=collapsed=false;
       return persist(reader.hasReference||record.legacy?snapshot():null,inkOnly);
     }
@@ -258,6 +259,7 @@
       return queue;
     }
     function refresh(){
+      if(root.OrreryPasteShare)queueMicrotask(root.OrreryPasteShare.refresh);
       const id=identity(),local=windowOwner();
       const mismatch=reader.notes.some(note=>{
         const p=root.OrreryPastedImage?.pasted(note);
@@ -311,6 +313,7 @@
           ...(image?{imageRegionProof:root.OrreryImageRegionNote.restore(image)}:{}),
           ...(pdf?{pdfRegionProof:root.OrreryPdfRegionNote.restore(pdf)}:{})})));
         attachments.syncPreviews?.(reader.notes);
+        root.OrreryPasteShare?.restored(restored);
         paint();
         return true;
       }
@@ -430,7 +433,16 @@
       try{finish(await deliver(reader,draft,entries,valid,finish,plan=>{textOnly=plan;}));}
       catch(error){onError(error.message);finish('unknown');}
     }
-    return {refresh,place,reader,submit,windowOwner,get restoring(){return restoring;},
+    function applyPaste(id,quotes){
+      if(!key||key!==identity()||restoring||pending||sending||reader.pinBusy())return false;
+      const keep=reader.notes.filter(n=>root.OrreryPastedImage.pasted(n)?.id!==id);
+      if(keep.length===reader.notes.length&&!quotes.length)return true;
+      if(keep.length||quotes.length)reader.restore([...keep,...quotes]);
+      else reader.clear();
+      save();
+      return true;
+    }
+    return {applyPaste,saveSharedPaste:()=>!pending&&!sending&&save(true),refresh,place,reader,submit,windowOwner,get restoring(){return restoring;},
       async whenRestored(){
         const turn=generation;
         if(restoring)await queue;
@@ -1096,11 +1108,11 @@
       const draft=reference,notes=draft?.quotes||(draft?.kind==='document'?[draft]:[]);
       if(!notes.some(note=>Object.hasOwn(note,'imageRegionProof')||root.OrreryPdfRegionNote?.inkFor?.(note.pdfRegionProof)))return null;
       return {
-        prepareCrops:async({program,upload,stillOwnsDraft,signal,peerCrop,readOnly=false}={})=>{
+        prepareCrops:async({program,upload,stillOwnsDraft,signal,peerCrop,pasteEntries,readOnly=false}={})=>{
           const valid=()=>reference===draft&&typeof stillOwnsDraft==='function'&&stillOwnsDraft()===true;
           const fn=root.OrreryImageRegionNote?.prepareCropsForSend;
           if(typeof fn!=='function'||!valid()||signal?.aborted)return {error:'The original terminal changed. Draft kept.'};
-          const result=await fn(notes,{program,upload,stillOwnsDraft:valid,signal,peerCrop,readOnly});
+          const result=await fn(notes,{program,upload,stillOwnsDraft:valid,signal,peerCrop,pasteEntries,readOnly});
           if(result?.write)return {write:async(upload,current)=>{
             const saved=await result.write(upload,current);
             return saved.error?saved:{...saved,quotes:saved.quotes.map(publicNote)};
