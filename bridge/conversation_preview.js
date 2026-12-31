@@ -1531,8 +1531,9 @@
               if(!documentView.jump(doc,heading,body,wiki)){notice.textContent='Heading not found';notice.classList.remove('conversation-preview-current-file');}
             }
           }else body.appendChild(raw);
-        }else if(data.kind==='image'&&data.mime==='image/png'&&typeof data.data==='string'&&data.data.length<12*1024*1024){
-          objectUrl=pngUrl(data.data);
+        }else if(data.kind==='image'&&data.mime==='image/png'&&
+            (ref.pasted&&data.blob instanceof Blob||typeof data.data==='string'&&data.data.length<12*1024*1024)){
+          objectUrl=ref.pasted?URL.createObjectURL(data.blob):pngUrl(data.data);
           const image=fileLabel('img','conversation-preview-image');image.alt=ref.label;image.src=objectUrl;image.draggable=false;
           const origW=Number.isInteger(data.orig_width)&&data.orig_width>0?data.orig_width:data.width;
           const origH=Number.isInteger(data.orig_height)&&data.orig_height>0?data.orig_height:data.height;
@@ -1551,12 +1552,24 @@
             disabledEdit.disabled=true;actions.insertBefore(disabledEdit,closeButton);
           }else if(data.animated!==true&&onDocumentReference&&regionApi?.mount&&(canAddDocumentNotes()||isRemoteContext())){
             whenReady(()=>{
-              const draftKey=JSON.stringify([pinOwner()||'local',ref.path||ref.media?.target||ref.id||ref.label]);
+              const draftKey=JSON.stringify([pinOwner()||'local',ref.pasted?.id||ref.path||ref.media?.target||ref.id||ref.label]);
               const docToken=regionApi.documentToken(draftKey);
               const filePath=data.document_path||ref.path||ref.media?.target||data.label||ref.label||'image.png';
-              const edit=iconButton('conversation-preview-add-image-note','edit','Add notes',()=>{imageRegionPicker?.toggle();});
+              const edit=iconButton('conversation-preview-add-image-note','edit','Add notes',async()=>{
+                if(ref.pasted&&!imageRegionPicker){
+                  edit.disabled=true;
+                  try{
+                    data.image_version=await data.begin();
+                    if(token!==generation||!canAddDocumentNotes())return;
+                    attach();
+                    if(data.proof&&regionApi.openNote(data.proof))return;
+                  }catch(error){notice.textContent=error.message;return;}
+                  finally{edit.disabled=false;}
+                }
+                imageRegionPicker?.toggle();
+              });
               edit.setAttribute('aria-pressed','false');
-              imageRegionPicker=regionApi.mount({
+              const attach=()=>imageRegionPicker=regionApi.mount({
                 body,image,source,ref,data,draftKey,filePath,
                 isCurrent:()=>token===generation&&!host.hidden&&visible&&canAddDocumentNotes(),
                 onToggle:active=>{
@@ -1566,7 +1579,8 @@
                 stage:value=>onDocumentReference({...value,pinSource,path:filePath,documentToken:docToken},()=>{},
                   {append:true,pdfViewIsCurrent:()=>regionApi.openFor(draftKey)}),
               });
-              if(imageRegionPicker)actions.insertBefore(edit,closeButton);
+              if(!ref.pasted||data.image_version)attach();
+              if(ref.pasted||imageRegionPicker)actions.insertBefore(edit,closeButton);
             });
           }else if(data.animated!==true&&onDocumentReference&&!canAddDocumentNotes()){
             const remote=isRemoteContext();

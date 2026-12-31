@@ -1538,6 +1538,7 @@
   .prompt-attachments[hidden]{display:none}
   .prompt-attachment{display:flex;align-items:center;gap:5px;min-width:0;max-width:min(240px,100%);height:25px;
     border-radius:6px;padding:2px 3px 2px 4px;background:var(--prompt-middle);color:var(--ink)}
+  html[data-demo="on"] :is(.pasted-panel,.pin-file[data-pasted]){display:none}
   .prompt-file-preview{width:24px;height:19px;object-fit:cover;border-radius:3px;flex:none}
   .prompt-file-icon{width:14px;height:16px;color:var(--ink-dim);flex:none}
   .prompt-file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--rail-sans)}
@@ -3367,6 +3368,7 @@
 <script defer src="voice_scientists.js"></script>
 <script src="prompt_recipients.js"></script>
 <script src="prompt_attachments.js"></script>
+<script src="pasted_image.js"></script>
 <script>
 /* ════════════════════════════════════════════════════════════════════
    LIVE TERMINAL — WS protocol v2. One same-origin backend supplies
@@ -20931,11 +20933,14 @@ async function sendPeerPins(tab,reader,quote,summary,entries,valid,onText){
   }
   finally{promptBusy=false;promptCard.refresh();}
 }
+function hasPastedPins(reader){
+  return !!reader?.notes?.some(n=>globalThis.OrreryPastedImage?.pasted(n));
+}
 function composerPins(draft,forSubmit=false){
   const deck=window.pinDeck;
   if(globalThis.promptCovered?.()||!deck?.reader.hasReference||deck.collapsed||document.getElementById('voiceDock')?.hasAttribute('data-converse')||
      readerReply?.hasReference&&!readerReply.hasComment||/^[\x2f!$>]/u.test(draft.trimStart()))return null;
-  if(!deck.visible&&!(forSubmit&&(conversationView.openState(activeSession())||document.querySelector('.file-sheet'))))return null;
+  if(!deck.visible&&!hasPastedPins(deck.reader)&&!(forSubmit&&(conversationView.openState(activeSession())||document.querySelector('.file-sheet'))))return null;
   // Explicit recipients are checked individually by sendPins.
   if(promptRecipients.names.length||promptRecipients.hasRemote())return deck;
   if(modelSwitch.holds(activeSession()))return null;
@@ -20959,6 +20964,15 @@ async function sendPins(reader,draft,entries,valid,onPinLate,onText){
   const refuse=message=>{showToast(message,true);return 'refused';};
   if(promptBusy||!valid()||activeSession()!==name||!canAddDocumentNotes(name))return refuse('Wait for the original conversation.');
   if(reader.lostQuotes.length)return refuse('The file changed. Select the place again for quote '+reader.lostQuotes.join(', ')+'. Draft kept.');
+  if(hasPastedPins(reader)){
+    const crops=reader.notes.filter(n=>n.imageRegionProof).length;
+    const originals=[...entries,...reader.noteAttachmentEntries,...(readerReply?.noteAttachmentEntries||[])];
+    if(activeRemoteTab()&&originals.some(e=>!e.file||e.file.size>=9*1024*1024))
+      return refuse('Files for another computer must be under 9 MiB. Draft kept.');
+    if(originals.length+crops>5)return refuse('Send up to five attachments including crops. Draft kept.');
+    const owner=pastedOwner(),before=valid;
+    valid=()=>before()&&owner&&pastedOwner()===owner&&entries.every((e,i)=>promptFiles.entries[i]===e);
+  }
   const parties=promptRecipients.selectedParties().slice();
   if(parties.length){
     if(activeRemoteTab()||promptRecipients.hasRemote())return refuse('This selection requires a cross-computer attachment transfer. Draft kept.');
@@ -21005,7 +21019,15 @@ function sendPrompt(opts={}){
     showToast('Check the terminal, then dismiss the unconfirmed notice before sending these notes again.',true);return;
   }
   const pins=globalThis.pinDeck&&composerPins(draft,true);
-  if(pins&&!pins.visible){
+  if(globalThis.pinDeck&&hasPastedPins(pinDeck.reader)){
+    if(!pins||!pins.visible&&pins.reader.notes.some(n=>!OrreryPastedImage.pasted(n))){
+      showToast('Review your notes in the original conversation before sending.',true);return;
+    }
+    if(pinDeck.reader.notes.some(n=>{
+      const p=OrreryPastedImage.pasted(n);
+      return p&&!OrreryPastedImage.matches(p);
+    })){showToast('Return to the original conversation to send image notes.',true);return;}
+  }else if(pins&&!pins.visible){
     showToast('Review your document notes before sending. Draft kept.',true);return;
   }
   const bare=!draft.trim()&&!entries.length&&readerReply?.hasComment===true;
@@ -21306,11 +21328,28 @@ const promptRecipients=OrreryPromptRecipients.mount({
   },
   onText:saveDraft,
 });
+function pastedOwner(id=pinIdentity(),owner=window.imageReadOwner()){
+  const peer=activeRemoteTab();
+  const agent=peer?.agent||currentAgentNamed(activeSession());
+  const session=agent?.history_session_id||agent?.transcript_path;
+  return id&&owner&&JSON.stringify([typeof id==='string'?id:id.id,owner,agent?.project_key||null,session||null]);
+}
+// Only fill in missing Mail fields. The window, recording and launch must still match.
+window.resolvePasteMail=(local,image)=>{
+  const pasted=image.target.pasted,owner=window.imageReadOwner();
+  if(!owner||activeRemoteTab()||pinWindow()!==local||!image.owner||
+     pasted.owner!==pastedOwner(local,image.owner))return null;
+  const previous=JSON.parse(image.owner),current=JSON.parse(owner);
+  if(previous.some((value,i)=>value!==current[i]&&!((i===2||i===3)&&value==null)))return null;
+  return {...image,owner,target:{pasted:{...pasted,owner:pastedOwner()}}};
+};
 const promptFiles=OrreryPromptAttachments.mount({
+  openImage:(entry,icon)=>OrreryPastedImage.open(entry,icon),
+  removeImage:entry=>OrreryPastedImage.remove(entry),
   destination:()=>JSON.stringify([promptRecipientRevision,activeSession(),activeRemoteSession,activeId]),
   host:promptInput.closest('.promptbar'),clip:document.getElementById('promptClip'),
   picker:document.getElementById('promptFilePicker'),list:document.getElementById('promptFiles'),
-  onChange:()=>{hideSendGuard();promptRecipients?.clearPendingConfirm?.();promptCard.refresh();},
+  onChange:()=>{window.OrreryPastedImage?.refresh();hideSendGuard();promptRecipients?.clearPendingConfirm?.();promptCard.refresh();},
   onError:message=>showToast(message,true),mayEdit:()=>!promptBusy&&!window.pinDeck?.pending,covered:promptCovered,
 });
 const nativePromptWebview=window.__TAURI__?.webview?.getCurrentWebview?.();
