@@ -99,7 +99,10 @@ def test_usage_poll_shares_an_inflight_read_and_releases_after_failure(older_sta
 
 def test_switch_choice_marks_previous_usage():
     html = (BRIDGE / 'cockpit.html').read_text()
-    assert usage_node(html[html.index('function paintSwitchChoice()'):html.index('function switchAgentFamily(')] + """
+    start = html.index('function paintSwitchPermissions(')
+    permissions = html[start:html.index('\n}', start) + 2]
+    assert usage_node(permissions + html[html.index('function paintSwitchChoice()'):html.index('function switchAgentFamily(')] + """
+      const spawnSwitch=null;
       const foot={firstElementChild:{},lastElementChild:{}},document={getElementById:()=>foot};
       const selFamily='codex',spawnRemoteMode=()=>false,switchChoice=()=>null;
       console.log(JSON.stringify(['current','previous','stale'].map(kind=>{

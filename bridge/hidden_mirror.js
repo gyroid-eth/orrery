@@ -13,6 +13,7 @@ const MARKS=Object.entries({
   graph:'.miniorrery',orrery:'#orrery',discard:'#spawnDiscardDraft',machine:'#spawnMachineButton',copy:'.spawn-name-copy',update:'.backend-update',
   usage:'.up-p',voice:'#voiceDock',session:'#voiceSession',sounds:'#voiceSounds',now:'#voiceNow',
   visibility:'.prompt-visibility',files:'#promptFiles',
+  permissions:'#switchPermissions',review:'#switchReview',
 });
 function sync(element){
   const off=element.hasAttribute('hidden');
