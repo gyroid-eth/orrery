@@ -19179,7 +19179,6 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
             problem=error.message;continue;
           }
         }
-        const expanded=!!(entries.length||documentQuote||deliveryReader?.hasReference||inkTicket||!nativeQueueText(text));
         if(steerTarget){
           text=text.replace(/\r\n/gu,'\n');
           if(/^[/>]/u.test(text.trimStart())&&(allPaths.length||documentQuote||deliveryReader?.hasReference))text='Review:\n'+text;
@@ -19225,7 +19224,8 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           if(composedSteerText(text))message.mode='queue';
           else queueHint=!entries.length&&!text.startsWith('/');
         }
-        if(expanded&&(steerTarget||message.mode))message.steerVersion=2;
+        const expanded=!!((steerTarget||message.mode)&&(entries.length||documentQuote||deliveryReader?.hasReference||inkTicket||!nativeQueueText(text)));
+        if(expanded)message.steerVersion=2;
         let reply=await requestComposerInput(target,message,onLate);
         // Only this refusal is issued before the paste. A state change can
         // also be reported after a paste, even after clearing the draft.
