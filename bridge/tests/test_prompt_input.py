@@ -2639,10 +2639,11 @@ async def test_host_steer_refuses_a_draft_wider_than_the_dsh_viewport(monkeypatc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('legacy', [False, True])
 @pytest.mark.parametrize('failure', ['verified-redraw-before-paste', 'verified-redraw-before-key'])
-async def test_host_steer_rechecks_verified_redraw_before_writing(monkeypatch, tmp_path, failure):
+async def test_host_steer_rechecks_verified_redraw_before_writing(monkeypatch, tmp_path, failure, legacy):
     result, diagnostics, writes, _ = await run_steer_fixture(
-        monkeypatch, tmp_path, 'codex', '', failure)
+        monkeypatch, tmp_path, 'codex', '', failure, legacy=legacy)
     assert result == 'accepted', diagnostics
     assert writes == ['paste-buffer', 'C-m']
 
@@ -3208,7 +3209,7 @@ def test_agy_steer_refuses_a_command_read_after_proof_expiry(agy_steer_tmux):
                 client.kill()
 
 
-async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *, text='Check timeout first'):
+async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *, text='Check timeout first', legacy=False):
     bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
                                                             history_dir=tmp_path))
     bridge.master_fd = 100
@@ -3327,8 +3328,9 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
                 cursor, column = 20, 28
                 screen['meta'][0], screen['meta'][2] = str(cursor), str(column)
         alternate_screen = int(wsl_screen is not None)
+        generation = '' if legacy else output_generation
         screen['meta'].extend([
-            f'{output_generation}:100:%1:$1:@1:200:{cursor}:{column}:80:24:{in_mode}:0:{alternate_screen}', proof])
+            f'{generation}:100:%1:$1:@1:200:{cursor}:{column}:80:24:{in_mode}:0:{alternate_screen}', proof])
         return screen
 
     current = snapshot()
@@ -3352,8 +3354,9 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
             args = shlex.split(conditional[5])
         rows = []
         if before_first is not None:
-            if (failure in {'verified-redraw-before-key', 'wrapped-row-moved'}
-                    and args[0] == 'send-keys' and not output_generation):
+            if not output_generation and (
+                    (failure in {'verified-redraw-before-key', 'wrapped-row-moved'} and args[0] == 'send-keys')
+                    or (legacy and failure == 'verified-redraw-before-paste' and args[0] == 'paste-buffer')):
                 output_generation = bridge._approval_revisions['%1'] = 1
                 current = snapshot()
             if failure == 'output-race-before-first-byte' and args[0] == 'send-keys':
@@ -3388,11 +3391,13 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
                 bridge._bounded_blocks.pop(wrapper_ack)
                 wrapper_ack.set_result(control.CommandResult(ok=True, lines=[]))
                 expected = '#{==:#{option_value},' + pane_proof() + '}'
+                if legacy:
+                    expected = '#{==:' + submission.KEY_STATE + ',' + current['meta'][-2] + '}'
                 if boundary != 'clear' and expected not in conditional[4]:
                     args = shlex.split(conditional[6])
         if args[0] == 'display-message':
             rows = [control.AGY_STEER_REFUSED if args[-1] == control.AGY_STEER_REFUSED else native_meta(current)]
-            if (failure == 'verified-redraw-before-paste' and stage == 'empty' and pasted_text
+            if (not legacy and failure == 'verified-redraw-before-paste' and stage == 'empty' and pasted_text
                     and not output_generation and bridge._pending_blocks[0] in bridge._approval_observations):
                 output_generation = bridge._approval_revisions['%1'] = 1
                 current = snapshot()
@@ -3428,7 +3433,8 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
             current = snapshot()
         pending = bridge._pending_blocks.popleft()
         bridge._bounded_blocks.pop(pending)
-        reply = control.CommandResult(ok=True, lines=rows)
+        revision = bridge._approval_generation('%1') if legacy and pending in bridge._approval_observations else None
+        reply = control.CommandResult(ok=True, lines=rows, revision=revision)
         if failure == 'delay-ack' and args[0] in {'paste-buffer', 'send-keys'}:
             before_ack = writes.copy()
             def acknowledge():

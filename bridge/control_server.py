@@ -2186,7 +2186,7 @@ class TmuxControlBridge:
             if conditional:
                 args = guard_agy_steer_command(view, args)
             elif confirm and view.steer_revision is not None:
-                # Also check pane, geometry and caret inside the tmux server.
+                # tmux 3.6a can recheck pane, geometry and caret here, but not the draft text.
                 args = submission.observed_key_command(pane_id, view, key)
                 conditional = True
 
@@ -2319,6 +2319,9 @@ class TmuxControlBridge:
             return view, initial
 
         async def start_steer_effect(args, view, generation, draft, *, confirm=False):
+            def redraw_generation(frame):
+                return frame.steer_revision or frame.key_state.partition(':')[0]
+
             def redraw_state(frame):
                 state = frame.key_state.split(':')[1:]
                 if confirm and frame.steer_wrap_rows:
@@ -2338,9 +2341,9 @@ class TmuxControlBridge:
                     current, revision = await capture_steer_effect()
                     if (not same_turn(current) or current.identity != view.identity or current.editor != view.editor
                             or current.foreground_command != view.foreground_command
-                            or not current.has_output_generation or revision[1] != generation[1]
+                            or not current.steer_observed or revision[1] != generation[1]
                             or redraw_state(current) != redraw_state(view)
-                            or current.key_state.partition(':')[0] == view.key_state.partition(':')[0]
+                            or redraw_generation(current) == redraw_generation(view)
                             or submission.steer_key(current, process, draft) != key):
                         return None
                     view, generation = current, revision
