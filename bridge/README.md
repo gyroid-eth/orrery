@@ -466,6 +466,15 @@ Open `http://127.0.0.1:8803/cockpit.html`. The mock provides three sessions,
 fake roster/mail/graph telemetry, scripted terminal output, and input echo. It
 never inspects or changes real tmux state.
 
+### Demo mode
+
+Demo mode text masking is handled page-wide by the shared components
+(`bridge/demo_mask.js` and `bridge/demo_mode.js`). Feature code must not check
+Demo state to disable controls or hide UI; only text leaving the page (such as
+OS notifications, `confirm` dialogs, canvas draws, or speech output) and the
+sample-data `?demo=1` bootstrap are exceptions. `tools/test_demo_guard.py` fails
+CI if new feature-side Demo checks are added or existing counts increase.
+
 ### Clickable links in panes
 
 Pane output is scanned by two xterm link providers (2026-09-05):
