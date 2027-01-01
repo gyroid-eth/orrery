@@ -845,7 +845,7 @@ def test_a_usage_limit_screen_switches_with_the_next_message(page, state):
     wait("said()===''")
 
 
-def test_a_message_sent_while_checking_switches_after_the_check_answers(page):
+def test_a_message_sent_while_checking_waits_for_the_confirmation(page):
     js, wait = page
     js("""{const real=window.fetch;window.fetch=(url,...args)=>{
         if(String(url)!=='/telemetry/session-action')return real(url,...args);
@@ -858,8 +858,11 @@ def test_a_message_sent_while_checking_switches_after_the_check_answers(page):
     js("void pick()")
     wait("S.length===1&&said().includes('…')")
     js("type('Next step');sendPrompt();0")
-    assert js("[S.length,packets.filter(p=>p.type==='submit-prompt').length,promptInput.value]") == [1, 0, ""]
+    assert js("[S.length,packets.filter(p=>p.type==='submit-prompt').length,promptInput.value]") == [1, 0, "Next step"]
     js("releaseCheck()")
+    wait("S.length===1&&!said().includes('…')&&said().startsWith('Next gpt-6.2-sol Last 32 of 41')")
+    assert js("promptInput.value") == "Next step"
+    js("sendPrompt();0")
     wait("S.length===2")
     assert js("S[1]") == {"provider": "codex", "model": "gpt-6.2-sol", "message": "Next step", "seen": "s1"}
     wait("/^Switching to gpt-6.2-sol, 0:0/.test(said())")
@@ -869,7 +872,7 @@ def test_a_message_sent_while_checking_switches_after_the_check_answers(page):
     wait("said()===''")
 
 
-def test_a_message_sent_while_checking_returns_when_the_check_fails(page):
+def test_a_message_sent_while_checking_stays_when_the_check_fails(page):
     js, wait = page
     js("""{const real=window.fetch;window.fetch=async(url,...args)=>{
         if(String(url)!=='/telemetry/session-action')return real(url,...args);
@@ -883,10 +886,10 @@ def test_a_message_sent_while_checking_returns_when_the_check_fails(page):
     js("void pick()")
     wait("S.length===1&&said().includes('…')")
     js("type('Next step');sendPrompt();0")
-    assert js("promptInput.value") == ""
+    assert js("[S.length,packets.filter(p=>p.type==='submit-prompt').length,promptInput.value]") == [1, 0, "Next step"]
     js("failCheck()")
     wait("said()==='Check failed'")
-    assert js("promptInput.value") == "Next step"
+    assert js("[S.length,promptInput.value,promptUnconfirmed.hidden]") == [1, "Next step", True]
 
 
 def test_a_reload_returns_each_message_to_its_own_agent(page):

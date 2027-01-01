@@ -77,12 +77,7 @@
       switches.set(key,state);changed();
       try{Object.assign(state,await post(key,{...value,check_only:true}),{checking:false});}
       catch(error){Object.assign(state,{stage:'failed',error:error.message});}
-      if(switches.get(key)!==state)return;
-      if(state.queued!==undefined){
-        if(state.stage==='failed')Object.assign(state,{text:state.queued,queued:undefined});
-        else if(!working(agentOf(key))){void start(key,state.queued);return;}
-      }
-      changed();
+      if(switches.get(key)===state)changed();
     }
     const switchValue=(state,text,seen)=>({...state.choice,seen,...(text?{message:text}:{})});
     async function start(key,text){
@@ -130,18 +125,16 @@
       switching:key=>switches.get(key)?.stage==='switching'||Boolean(phases[key]),
       busy:key=>switches.get(key)?.stage==='switching'||Boolean(switches.get(key)?.queued),
       send(key,text,canSend){
-        const state=switches.get(key);
-        if(!state||state.stage!=='next'||state.queued!==undefined)return false;
+        const state=pending(key);if(!state)return false;
         if(canSend&&!canSend(switchValue(state,text,state.seen)))return false;
         if(text)remember(text);
-        if(state.checking||working(agentOf(key))){state.queued=text;changed();}
-        else void start(key,text);
+        if(working(agentOf(key))){state.queued=text;changed();}else void start(key,text);
         return true;
       },
       observe(progress,asked=Infinity){
         phases=Object.fromEntries(Object.entries(progress?.switching||{}).filter(([key])=>!(ended.get(key)>asked)));
         for(const key of [...switches.keys()])settle(key);
-        for(const [key,state] of switches)if(state.stage==='next'&&!state.checking&&state.queued!==undefined&&agentOf(key)&&!working(agentOf(key)))void start(key,state.queued);
+        for(const [key,state] of switches)if(state.queued&&agentOf(key)&&!working(agentOf(key)))void start(key,state.queued);
         paint();
       },
     };
