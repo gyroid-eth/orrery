@@ -816,6 +816,79 @@ def test_an_answer_to_a_question_is_not_a_switch(page):
     assert js("S.length") == 1
 
 
+def test_an_answer_to_an_approval_is_not_a_switch(page):
+    js, _ = page
+    js("pick()")
+    js("act('ask')")
+    assert js("[modelSwitch.holds(activeSession()),modelSwitch.empty(activeSession())]") == [False, False]
+    js("type('Yes');sendPrompt();0")
+    assert js("S.length") == 1
+
+
+@pytest.mark.parametrize("state", ["ask", "question"])
+def test_a_usage_limit_screen_switches_with_the_next_message(page, state):
+    js, wait = page
+    js(f"""Object.assign(currentAgentNamed(activeSession()),{{running:true,act_state:'{state}',
+      stall_reason_code:'usage_limit',model:'claude-opus-5-5'}});modelSwitch.observe({{}});0""")
+    assert js("said()") == "Usage limit reached Switch model"
+    js("pick()")
+    assert js("said()") == ("Next gpt-6.2-sol Last 32 of 41 messages go to OpenAI "
+                            "Releases 2 file reservations No approval prompts")
+    assert js("[modelSwitch.holds(activeSession()),modelSwitch.empty(activeSession())]") == [True, True]
+    js("type('Next step');sendPrompt();0")
+    wait("S.length===2")
+    assert js("S[1]") == {"provider": "codex", "model": "gpt-6.2-sol", "message": "Next step", "seen": "s1"}
+    assert js("promptInput.value===''&&/^Switching to gpt-6.2-sol, 0:0/.test(said())")
+    js("finish({ok:true,changes:[]})")
+    wait("!modelSwitch.busy(activeSession())")
+    js("Object.assign(currentAgentNamed(activeSession()),{act_state:'wait',model:'gpt-6.2-sol',stall_reason_code:null});modelSwitch.observe({});0")
+    wait("said()===''")
+
+
+def test_a_message_sent_while_checking_switches_after_the_check_answers(page):
+    js, wait = page
+    js("""{const real=window.fetch;window.fetch=(url,...args)=>{
+        if(String(url)!=='/telemetry/session-action')return real(url,...args);
+        const {value,expected}=JSON.parse(args[0].body);
+        if(!value.check_only)return real(url,...args);
+        S.push(value);window.EXPECTED=expected;
+        return new Promise(done=>{window.releaseCheck=()=>done(new Response(JSON.stringify(answer)));});};}
+      Object.assign(currentAgentNamed(activeSession()),{running:true,act_state:'ask',
+        stall_reason_code:'usage_limit',model:'claude-opus-5-5'});modelSwitch.observe({});0""")
+    js("void pick()")
+    wait("S.length===1&&said().includes('…')")
+    js("type('Next step');sendPrompt();0")
+    assert js("[S.length,packets.filter(p=>p.type==='submit-prompt').length,promptInput.value]") == [1, 0, ""]
+    js("releaseCheck()")
+    wait("S.length===2")
+    assert js("S[1]") == {"provider": "codex", "model": "gpt-6.2-sol", "message": "Next step", "seen": "s1"}
+    wait("/^Switching to gpt-6.2-sol, 0:0/.test(said())")
+    js("finish({ok:true,changes:[]})")
+    wait("!modelSwitch.busy(activeSession())")
+    js("Object.assign(currentAgentNamed(activeSession()),{act_state:'wait',model:'gpt-6.2-sol',stall_reason_code:null});modelSwitch.observe({});0")
+    wait("said()===''")
+
+
+def test_a_message_sent_while_checking_returns_when_the_check_fails(page):
+    js, wait = page
+    js("""{const real=window.fetch;window.fetch=async(url,...args)=>{
+        if(String(url)!=='/telemetry/session-action')return real(url,...args);
+        const {value,expected}=JSON.parse(args[0].body);
+        if(!value.check_only)return real(url,...args);
+        S.push(value);window.EXPECTED=expected;
+        await new Promise(done=>{window.failCheck=done;});
+        return new Response(JSON.stringify({ok:false,error:'Check failed'}),{status:409});};}
+      Object.assign(currentAgentNamed(activeSession()),{running:true,act_state:'ask',
+        stall_reason_code:'usage_limit',model:'claude-opus-5-5'});modelSwitch.observe({});0""")
+    js("void pick()")
+    wait("S.length===1&&said().includes('…')")
+    js("type('Next step');sendPrompt();0")
+    assert js("promptInput.value") == ""
+    js("failCheck()")
+    wait("said()==='Check failed'")
+    assert js("promptInput.value") == "Next step"
+
+
 def test_a_reload_returns_each_message_to_its_own_agent(page):
     js, _ = page
     js("act('work');pick()")

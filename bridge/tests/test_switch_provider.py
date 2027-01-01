@@ -321,6 +321,25 @@ def test_a_failed_start_says_where_the_agent_is_now(agent, stopped, place):
     assert "switching" not in agent.actions.progress()
 
 
+@pytest.mark.parametrize("phone", [False, True], ids=["desktop", "phone"])
+def test_a_usage_limit_screen_does_not_stop_the_switch(agent, phone):
+    agent.context = {"act_state": "ask", "stall_reason_code": "usage_limit"}
+    if phone:
+        async def run():
+            phone = MobileSessions(agent.actions, lambda: True)
+            ticket = (await phone.request({"action": "view", "name": NAME}, SCOPE))["ticket"]
+            look = await phone.request({"action": "switch", "ticket": ticket, "value": {**TARGET, "check_only": True}}, SCOPE)
+            agent.calls.clear()
+            return look, await phone.request({"action": "switch", "ticket": ticket,
+                                              "value": {**TARGET, "seen": look["seen"], "message": "next part"}}, SCOPE)
+        look, done = asyncio.run(run())
+        assert look["result"] == "checked" and done["ok"]
+    else:
+        assert switch(agent, {**TARGET, "message": "next part"})["ok"]
+    assert [path for path, _ in agent.writes()] == ["/api/switch", "/api/exit", "/api/switch"]
+    assert agent.writes()[1][1]["interrupt"] is False
+
+
 def test_looking_from_the_phone_keeps_the_ticket(agent):
     async def run():
         phone = MobileSessions(agent.actions, lambda: True)

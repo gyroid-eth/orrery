@@ -6,8 +6,8 @@
   const ALERT='<svg class="notice-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>';
   const LOSS={no_approval:'No approval prompts',no_sandbox:'No sandbox'},RELOADED='oc-switch-reloaded';
   const doing=(agent,...states)=>agent?.running===true&&states.includes(agent.act_state);
-  const working=agent=>doing(agent,'work','ask','question'),asking=agent=>doing(agent,'ask','question');
   const limited=agent=>agent?.running===true&&agent.stall_reason_code==='usage_limit';
+  const working=agent=>doing(agent,'work','ask','question')&&!limited(agent),asking=agent=>doing(agent,'ask','question')&&!limited(agent);
   const clock=since=>{const seconds=Math.floor((Date.now()-since)/1000);return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');};
   function sentence({kept,total,family,choice}){
     const place=family==='local'?'a local model':COMPANY[family]||choice.provider;
@@ -77,7 +77,12 @@
       switches.set(key,state);changed();
       try{Object.assign(state,await post(key,{...value,check_only:true}),{checking:false});}
       catch(error){Object.assign(state,{stage:'failed',error:error.message});}
-      if(switches.get(key)===state)changed();
+      if(switches.get(key)!==state)return;
+      if(state.queued!==undefined){
+        if(state.stage==='failed')Object.assign(state,{text:state.queued,queued:undefined});
+        else if(!working(agentOf(key))){void start(key,state.queued);return;}
+      }
+      changed();
     }
     const switchValue=(state,text,seen)=>({...state.choice,seen,...(text?{message:text}:{})});
     async function start(key,text){
@@ -125,16 +130,18 @@
       switching:key=>switches.get(key)?.stage==='switching'||Boolean(phases[key]),
       busy:key=>switches.get(key)?.stage==='switching'||Boolean(switches.get(key)?.queued),
       send(key,text,canSend){
-        const state=pending(key);if(!state)return false;
+        const state=switches.get(key);
+        if(!state||state.stage!=='next'||state.queued!==undefined)return false;
         if(canSend&&!canSend(switchValue(state,text,state.seen)))return false;
         if(text)remember(text);
-        if(working(agentOf(key))){state.queued=text;changed();}else void start(key,text);
+        if(state.checking||working(agentOf(key))){state.queued=text;changed();}
+        else void start(key,text);
         return true;
       },
       observe(progress,asked=Infinity){
         phases=Object.fromEntries(Object.entries(progress?.switching||{}).filter(([key])=>!(ended.get(key)>asked)));
         for(const key of [...switches.keys()])settle(key);
-        for(const [key,state] of switches)if(state.queued&&agentOf(key)&&!working(agentOf(key)))void start(key,state.queued);
+        for(const [key,state] of switches)if(state.stage==='next'&&!state.checking&&state.queued!==undefined&&agentOf(key)&&!working(agentOf(key)))void start(key,state.queued);
         paint();
       },
     };
