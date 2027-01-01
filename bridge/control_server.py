@@ -2185,12 +2185,16 @@ class TmuxControlBridge:
             conditional = view.editor == 'agy'
             if conditional:
                 args = guard_agy_steer_command(view, args)
+            elif confirm and view.steer_revision is not None:
+                # Also check pane, geometry and caret inside the tmux server.
+                args = submission.observed_key_command(pane_id, view, key)
+                conditional = True
 
             def before_first():
                 nonlocal steer_key_started
                 current_process = (submission.steer_process(view, allow_unlinked_agy=True)
                                    if view.editor == 'agy' else submission.steer_process(view))
-                if conditional:
+                if view.editor == 'agy':
                     # An option change need not produce any pane output.
                     state = submission.read_agy_steer_state(
                         view, binary=tmux_argv(target)[0], timeout=min(check_stream(), .25), **tmux_env(target))
@@ -2204,7 +2208,7 @@ class TmuxControlBridge:
                     raise TargetRefused('steer state changed')
                 revision = self._approval_generation(pane_id)
                 if generation != revision:
-                    if view.has_output_generation and revision[1] == generation[1]:
+                    if view.steer_observed and revision[1] == generation[1]:
                         raise ScreenChangedBeforeKey('steer screen changed before key write')
                     raise TargetRefused('steer state changed')
                 steer_key_started = confirm
@@ -2236,6 +2240,7 @@ class TmuxControlBridge:
             attempts = 0
             while attempts < 3 or time.monotonic() < settle:
                 attempts += 1
+                reading = self._approval_generation(pane_id) if steer else None
                 meta = await command(metadata)
                 screen = await command(capture_args, 262144)
                 exact = await command(['capture-pane', '-e', '-J', '-p', '-t', pane_id], 262144) if preserve_spaces else None
@@ -2248,6 +2253,14 @@ class TmuxControlBridge:
                     await asyncio.sleep(.025)
                     continue
                 view = submission.frame(meta.lines[0], screen.lines, pane_id, **steer_options)
+                if (steer and view and view.key_state and not view.has_output_generation
+                        and view.editor in ('claude', 'codex', 'hermes', 'dsh')):
+                    # Equal cursor positions alone cannot prove a stable screen.
+                    # Reject output or layout changes spanning this capture.
+                    if current.revision != reading:
+                        await asyncio.sleep(.025)
+                        continue
+                    view = replace(view, steer_revision=reading)
                 if steer and paste_acknowledged and not enter_attempted:
                     view = submission.rendered_steer(view, text, screen.lines, voice=voice)
                     # Claude hides the interrupt hint while editing. Enter also
@@ -2256,7 +2269,7 @@ class TmuxControlBridge:
                             and (view.editor == 'claude' or
                                  (view.editor == 'codex' and view.running and view.turn_seconds is None
                                   and submission.codex_draft_footer(screen.lines)))
-                            and view.has_output_generation and view.identity == before.identity
+                            and view.steer_observed and view.identity == before.identity
                             and submission.steer_draft_matches(view, text)):
                         # The previous prompt can reflow or scroll off while
                         # the acknowledged draft remains intact at the caret.
@@ -2301,7 +2314,7 @@ class TmuxControlBridge:
             view, _, observed, _ = await capture_with_metadata()
             # Capture retries can settle on a newer stable frame while the
             # working TUI redraws. Preserve any change in pane layout.
-            if view is not None and view.has_output_generation and observed and observed[1] == initial[1]:
+            if view is not None and view.steer_observed and observed and observed[1] == initial[1]:
                 return view, observed
             return view, initial
 
@@ -2369,7 +2382,7 @@ class TmuxControlBridge:
                             return outcome('unknown', reason)
                         if submission.steer_draft_matches(view, ''):
                             break
-                        if not view.has_output_generation or not submission.steer_draft_matches(view, text):
+                        if not view.steer_observed or not submission.steer_draft_matches(view, text):
                             return outcome('unknown', reason)
 
                         def before_clear():
@@ -3058,7 +3071,8 @@ class TmuxControlBridge:
                                 result = await complete_command()
                                 if not result.ok or result.overflow:
                                     return outcome('unknown', 'enter-unconfirmed')
-                                if current.editor == 'agy' and result.lines == [AGY_STEER_REFUSED]:
+                                if ((current.editor == 'agy' and result.lines == [AGY_STEER_REFUSED])
+                                        or (current.steer_revision is not None and result.lines == [submission.KEY_REFUSED])):
                                     steer_key_started = False
                                     return await refuse_steer('steer-state-changed')
                                 entered_from = current

@@ -277,6 +277,12 @@ class Frame(_core.FrameProperties):
     # Rows of a scrolled Antigravity draft: those hidden above and those shown.
     draft_rows: int | None = None
     agy_queued_spinner: bool = False
+    # On older tmux only the live control connection can attest to a stable read.
+    steer_revision: tuple[int, int] | None = None
+
+    @property
+    def steer_observed(self):
+        return self.has_output_generation or self.steer_revision is not None
 
 
 def plain_steer_text(text):
@@ -498,7 +504,7 @@ def rendered_steer(view, text, lines, *, voice=False):
     """Check application-painted rows against one acknowledged single-line paste."""
     if (view is None or not view.steer_editor
             or not (view.editor in ('claude', 'hermes', 'codex') or voice and view.editor == 'dsh')
-            or not view.has_output_generation or not text or '\n' in text or '\r' in text):
+            or not view.steer_observed or not text or '\n' in text or '\r' in text):
         return view
     rows = view.steer_wrap_rows
     if len(rows) < 2 or not all(rows):

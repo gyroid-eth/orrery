@@ -335,7 +335,8 @@ def run_editor(harness, state, width, entered):
             busy = False
             show()
             continue
-        show(draft + ('!' if state == 'voice-mixed' else ''))
+        # A local replacement can leave both the row count and caret unchanged.
+        show(draft[:-1] + '!' if state == 'voice-mixed' else draft)
         if state in ('slash-candidate', 'slash-candidate-up', 'slash-candidate-tab-race') and draft == '/log':
             arrow = b'\x1b[A' if state == 'slash-candidate-up' else b'\x1b[B'
             assert b''.join(os.read(0, 1) for _ in range(3)) == arrow
