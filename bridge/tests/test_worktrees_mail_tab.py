@@ -40,7 +40,7 @@ def test_rail_lazy_pause_and_keyboard(tour_browser):
         railMail.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))""")
     assert wait(js, "railJobs.firstChild?.hidden===false")
     assert js("""window.frameTab=railJobs.firstChild.contentWindow;
-        !railJobs.hidden && !mail.clientHeight && railWork.lastElementChild.textContent==='2'
+        !railJobs.hidden && !mail.clientHeight && !railWork.querySelector('span')
         && railWork.getAttribute('aria-selected')==='true'""")
     js("document.querySelector('.mail-attention-badge').click()")
     assert wait(js, "railJobs.hidden && frameTab.events.includes('net-pause')")
@@ -60,7 +60,7 @@ def test_arrivals_and_saved_tab(tour_browser):
     _, js = tour_browser
     assert wait(js, "!railTabs.hidden && performance.getEntriesByType('resource').some("
                     "r=>r.name.includes('/telemetry/mail/recent'))")
-    assert js("railWork.lastElementChild.hidden")
+    assert js("!railWork.querySelector('span')")
     js("""railWork.click();
         const mailArrival=()=>document.dispatchEvent(new CustomEvent('oc:mail',
           {detail:{messages:[{id:12,sender:'Fixture',subject:'First'}]}}));
