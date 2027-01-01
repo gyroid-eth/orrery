@@ -262,6 +262,10 @@
     }
     const dshQuestion=row=>row.data.kind==='question'&&row.data.harness==='dsh';
     function transmit(row,payload,resolve,background=false){
+      // Keep the pressed choice through inspection. A new token replaces it
+      // on receipt. If click wins, the bridge still checks the original token.
+      if(payload.type==='approval-inspect'&&row.state==='ready'&&!row.data.startup&&
+          active()===row.pane&&choices.querySelector('button:active'))background=true;
       const id='approval-'+(++sequence);row.pending={id,type:payload.type,resolve,background};paint();
       const failed=(unsent=false)=>{
         if(recoverCheck(row))return;
