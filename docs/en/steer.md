@@ -44,7 +44,7 @@ The phone Reader puts the same lightning button on a waiting bubble sent to a wo
 
 | Method | When to use it |
 | --- | --- |
-| **Steer (Current turn)** | Dedicated path to one busy agent (including multiline text, attachments, and document annotations). Does not handle commands, multiple recipients, approvals, questions, or interrupts, and never falls back to normal send on timeout. |
+| **Steer (Current turn)** | Dedicated path to one busy agent, including multiline text, attachments and document annotations. Does not handle commands, multiple recipients, approvals, questions or interrupts. It falls back to **Queue** automatically only when it was refused before anything was pasted. It never falls back after pasting, when delivery is unknown, on timeout, with attachments or for Hermes |
 | **Normal send (Queue)** | Ordinary prompts to waiting agents, plus `/` or `$` commands and skills, **Reference Reply**, and multi-recipient sends. Sending while busy follows each harness's normal input behavior (for example, busy Hermes interrupts by default). |
 | **ORRERY Mail** | Autonomous agent-to-agent requests, reports, and recorded threads. Automatic notifications wait for an eligible harness state. |
 
