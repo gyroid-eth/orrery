@@ -993,6 +993,26 @@ def parse_cancel_only(text, harness, command=None):
                 draft='', control=' '.join(hints), summary='Menu · cancel only')
 
 
+def parse_codex_reminder(text, harness, command):
+    if (harness != 'codex' or not command_matches(command, harness) or not isinstance(text, str)
+            or len(text) > 65536 or 'Approaching rate limits' not in text):
+        return None
+    rows = SGR.sub('', text).rstrip().splitlines()[-32:]
+    top = next((i for i in reversed(range(len(rows))) if rows[i].strip() == 'Approaching rate limits'), None)
+    if top is None:
+        return None
+    menu = re.fullmatch(
+        r'Approaching rate limits (Switch to ([\w.-]{1,64}) for lower credit usage\?) '
+        r'› 1\. Switch to \2 Fast and affordable model for easier tasks\. '
+        r'2\. Keep current model 3\. Keep current model \(never show again\) '
+        r'Hide future rate limit reminders about switching models enter select · esc back',
+        ' '.join(' '.join(rows[top:]).split()))
+    return menu and dict(
+        kind='cancel', menu='rate-reminder', harness='codex', mode='choice',
+        title='Approaching rate limits', body=menu[1], summary=menu[1], selected=1, default=0,
+        choices=[dict(id=1, label='Close', description='Keep the current model and future reminders.')])
+
+
 def parse_agy_limit(text, harness, command):
     """Offer only Close for Antigravity's usage-limit menu.
 

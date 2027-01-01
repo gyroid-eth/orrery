@@ -424,6 +424,40 @@ def test_incomplete_startup_structure(harness, screen):
     assert parse_screen(screen, harness) is None
 
 
+def test_rate_reminder(tmp_path):
+    screen = """  Approaching rate limits
+  Switch to model-a for lower credit usage?
+› 1. Switch to model-a    Fast and affordable model for easier
+                          tasks.
+  2. Keep current model
+  3. Keep current model (never show again)  Hide future rate limit reminders
+                                            about switching models
+  enter select · esc back"""
+    for other in (screen + '\n› Ready', screen.replace('Approaching rate limits', 'Usage limit reached'),
+                  screen.replace('› 1.', '  1.'), screen.replace('esc back', 'esc cancel')):
+        assert not parse_screen(other, 'codex')
+    assert not parse_screen(screen, 'bash', 'codex')
+    assert parse_screen(COMMAND, 'codex')['kind'] == 'command'
+
+    async def run():
+        b = Bridge(tmp_path)
+        b.screen, b.command = screen, 'codex'
+        coordinator, owner = ApprovalCoordinator(b), object()
+        view = await coordinator.inspect('%1', owner)
+        assert view['state'] == 'ready' and not b.writes
+        assert [item['label'] for item in view['choices']] == ['Close']
+        b.screen = COMMAND
+        stale = await coordinator.answer('%1', owner, view['token'], 1, 'stale')
+        assert stale['state'] in ('changed', 'refused') and not b.writes
+        b.screen = screen
+        view = await coordinator.inspect('%1', owner)
+        for _ in range(2):
+            await coordinator.answer('%1', owner, view['token'], 1, 'close')
+        assert b.writes == [['Escape']]
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize('harness,screen,category', [
     ('claude', MAC_BYPASS, 'bypass_permissions'),
     ('claude', BYPASS, 'bypass_permissions'),
