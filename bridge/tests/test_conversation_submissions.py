@@ -199,9 +199,10 @@ def test_antigravity_combined_image_shows_one_record_after_reply(cockpit, tmp_pa
       promptInput.value=""" + json.dumps(caption) + """;void sendPrompt()""")
     wait('!!window.acceptImage&&promptBusy' if case == 'record-first' else 'receipts.length===2&&!promptBusy')
     sent = ("packets.filter(p=>p.type==='submit-prompt'&&p.mode!=='queue-status')"
-            ".map(p=>[p.session,p.paneId,p.data,p.mode||null])")
-    expected = [['ReviewFixture', '%901', first, None if case == 'no-queue' else 'queue'],
-                ['ReviewFixture', '%901', second, None if caption else 'queue']]
+            ".map(p=>[p.session,p.paneId,p.data,p.mode||null,p.steerVersion||null])")
+    mode = None if case == 'no-queue' else 'queue'
+    expected = [['ReviewFixture', '%901', first, mode, None],
+                ['ReviewFixture', '%901', second, mode, 2 if mode else None]]
     assert js(sent) == expected
     assert js("reader.querySelectorAll('.conversation-submission').length") == 2
     if case == 'reopen':
@@ -240,7 +241,7 @@ def test_antigravity_combined_image_shows_one_record_after_reply(cockpit, tmp_pa
         assert js("receipts.length===1&&reader.querySelectorAll('.conversation-submission').length===2")
         js('acceptImage()')
         wait('receipts.length===2&&!promptBusy')
-    assert js('receipts.map(r=>Boolean(r.queueAction||r.queueHint))') == [case != 'no-queue', not caption]
+    assert js('receipts.map(r=>Boolean(r.queueAction||r.queueHint))') == [bool(mode)] * 2
     assert js('receipts.map(r=>r.text)') == [first, second]
     assert js(sent) == expected
     for event in (record, reply):

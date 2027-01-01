@@ -160,8 +160,9 @@ def exercise_browser(url, tmp_path, previous_html, busy):
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(not CHROMIUM, reason='set ORRERY_CHROME or install Chromium')
-@pytest.mark.parametrize('busy', [False, True], ids=['keys-and-multiline', 'busy-commit'])
-async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, busy):
+@pytest.mark.parametrize('route', ['keys-and-multiline', 'busy-commit', 'busy-queue'])
+async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, route):
+    busy = route != 'keys-and-multiline'
     root = os.environ.get('ORRERY_TELEMETRY_ROOT')
     if not root:
         pytest.skip('ORRERY_TELEMETRY_ROOT points at the Telemetry peer-relay checkout')
@@ -234,9 +235,17 @@ async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, busy):
                             return web.json_response({'agents': [], 'messages': [], 'nodes': [], 'links': []})
                         body = await request.read()
                         relay_requests.append((request.path, json.loads(body) if body else None))
+                        # Multiline messages now use the native queue. If its first
+                        # probe fails, the same draft must be protected on commit.
+                        if (route == 'busy-commit' and request.path.endswith('/queue')
+                                and json.loads(body)['action'] == 'capability'
+                                and not any(path.endswith('/prepare') for path, _ in relay_requests)):
+                            return web.json_response({'error': 'peer_relay_timeout'}, status=503)
                         if request.path.endswith('/keys') and body and json.loads(body)['key'] == 'x':
                             return web.json_response({'error': 'peer_relay_timeout'}, status=503)
                         headers = {'Content-Type': 'application/json'} if body else {}
+                        if 'X-ORRERY-Mobile-Steer' in request.headers:
+                            headers['X-ORRERY-Mobile-Steer'] = request.headers['X-ORRERY-Mobile-Steer']
                         async with client.request(request.method, f'http://127.0.0.1:{dashboard_port}{request.rel_url}',
                                                   data=body or None, headers=headers) as response:
                             data = await response.read()
@@ -270,8 +279,9 @@ async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, busy):
         if busy:
             assert not entered.exists()
             assert 'Second line' in call('capture-pane', '-p').stdout
-            assert receipts == [('commit', 'drafted', 'screen-changed-before-key'),
-                                ('queue', 'refused', 'editor-not-empty')]
+            first = (('commit', 'drafted', 'screen-changed-before-key') if route == 'busy-commit'
+                     else ('queue', 'drafted', None))
+            assert receipts == [first, ('queue', 'refused', 'editor-not-empty')]
             return
 
     assert [json.loads(line) for line in entered.read_text().splitlines()] == [
