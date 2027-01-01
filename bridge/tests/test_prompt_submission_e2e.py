@@ -165,6 +165,11 @@ def run_editor(harness, state, width, entered):
                 before += [f'\x1b[1;7m› {selected}  Fixture command\x1b[0m', '']
             prompt = '› '
             after = ['', '  gpt-fixture default · Context 100% left']
+            if state in ('voice-footer', 'voice-mixed'):
+                before = ['  Streaming reply' if text else '› Earlier request', '', border]
+                after = [border, '  Fixture status', '  continued',
+                         '  tab to queue message · esc to interrupt' if text else
+                         '  ← for agents · esc to interrupt     ⚠ 2 warnings · f2 to view']
         elif harness == 'dsh':
             if state == 'voice-scroll' and busy and not text:
                 before[0] = '❯ Earlier prompt'
@@ -223,9 +228,9 @@ def run_editor(harness, state, width, entered):
                 after = []
         else:
             draft = (prompt + text + hint).split('\n')
-            if state in ('voice-wrap', 'voice-mixed') and text:
+            if state in ('voice-wrap', 'voice-mixed', 'voice-footer') and text:
                 import textwrap
-                if harness == 'claude':
+                if harness in ('claude', 'codex'):
                     draft = textwrap.wrap(prompt + text, width, subsequent_indent='  ')
                 else:
                     draft = [draft[0][i:i+width] for i in range(0, len(draft[0]), width)]
@@ -559,6 +564,7 @@ async def test_voice_steer_recovery(monkeypatch, state):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('harness,state', [
+    ('codex', 'voice-footer'), ('codex', 'voice-mixed'),
     ('claude', 'voice-stream'), ('claude', 'voice-wrap'), ('hermes', 'voice-wrap'),
     ('claude', 'voice-mixed'), ('hermes', 'voice-mixed')])
 async def test_rendered_steer(monkeypatch, harness, state):
@@ -651,7 +657,7 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             assert await send('確認してください。' * 2 + wire, 'steer') == ('refused', 'editor-not-ready')
                             assert (await get_view()).empty and not entered.exists()
                             return
-                        if state in ('voice-wrap', 'voice-mixed'):
+                        if state in ('voice-wrap', 'voice-mixed', 'voice-footer'):
                             wire = 'Continue reading this sentence carefully. ' * 5 + (
                                 wire if harness == 'hermes' else 'Please reply.')
                         first = await send(wire, 'steer')
@@ -659,7 +665,7 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             assert first[0] == 'unknown'
                             assert (await get_view()).draft.endswith('!')
                             assert not entered.exists()
-                        elif state in ('voice-tool', 'voice-stream', 'voice-wrap'):
+                        elif state in ('voice-tool', 'voice-stream', 'voice-wrap', 'voice-footer'):
                             assert first[0] == 'accepted'
                             assert json.loads(entered.read_text()) == ('/steer ' if harness == 'hermes' else '') + wire
                         elif state == 'voice-edited':

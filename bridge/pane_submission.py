@@ -163,6 +163,9 @@ CODEX_WORK_CLOCK = r'\((?:\d{1,16}h )?(?:[0-5]?\dm )?[0-5]?\ds • esc to interr
 CODEX_PASTE = _core.CODEX_PASTE
 CODEX_PASTE_STYLE = _core.CODEX_PASTE_STYLE
 CODEX_QUEUE_HINT = _core.CODEX_QUEUE_HINT
+CODEX_INTERRUPT_FOOTER = re.compile(
+    r'(?:← for agents|tab to queue message) · esc to interrupt'
+    r'(?: +⚠ [1-9]\d* warnings? · f2 to view)?')
 CODEX_WORKING = re.compile(
     r'^[•◦] (?P<label>' + CODEX_WORK_LABEL + ') ' + CODEX_WORK_CLOCK
     + r'(?: · [1-9]\d* background terminals? running'
@@ -486,13 +489,20 @@ def steer_draft_matches(view, text):
     return '\n'.join(view.steer_wrap_rows) == text
 
 
-def rendered_steer(view, text):
+def codex_draft_footer(lines):
+    footer = next((_core.SGR.sub('', line).strip() for line in reversed(lines) if line.strip()), '')
+    return footer.startswith(CODEX_QUEUE_HINT) and CODEX_INTERRUPT_FOOTER.fullmatch(footer) is not None
+
+
+def rendered_steer(view, text, lines):
     """Check application-painted rows against one acknowledged single-line paste."""
-    if (view is None or view.editor not in ('claude', 'hermes') or not view.steer_editor
+    if (view is None or view.editor not in ('claude', 'hermes', 'codex') or not view.steer_editor
             or not view.has_output_generation or not text or '\n' in text or '\r' in text):
         return view
     rows = view.steer_wrap_rows
     if len(rows) < 2 or not all(rows):
+        return view
+    if view.editor == 'codex' and not codex_draft_footer(lines):
         return view
     width = int(view.key_state.split(':')[8])
     offset = 0
@@ -502,12 +512,12 @@ def rendered_steer(view, text):
         offset += len(row)
         if i == len(rows) - 1:
             break
-        indent = 2 if view.editor == 'claude' else 0 if i else 4
+        indent = (0 if i else 4) if view.editor == 'hermes' else 2
         free = width - indent - _row_width(row)
         following = rows[i + 1]
         if text.startswith(' ' + following, offset):
             offset += 1
-            needed = 1 + _row_width(following.split(' ', 1)[0]) if view.editor == 'claude' else 1
+            needed = 1 if view.editor == 'hermes' else 1 + _row_width(following.split(' ', 1)[0])
         else:
             needed = _row_width(following[0])
         if free < 0 or free > needed:
@@ -974,6 +984,9 @@ class _CockpitParser(_core.ScreenParser):
             or (editor == 'claude' and _claude_running(
                 lines, plain, start, tail, pasted_draft=bool(steer and composer.framed and draft), pane_width=pane_width))
             or (editor == 'codex' and _codex_running(activity, lines[max(0, start - 16):start], steer=steer))
+            or (steer and editor == 'codex' and composer.framed and bool(tail)
+                and tail[-1].startswith(CODEX_QUEUE_HINT if draft else '← for agents')
+                and CODEX_INTERRUPT_FOOTER.fullmatch(tail[-1]) is not None)
             or (editor == 'dsh' and 'esc to interrupt' in tail[1:])
             or (editor == 'agy' and _agy_running(above, tail, menu=composer.menu))
         )

@@ -2249,10 +2249,13 @@ class TmuxControlBridge:
                     continue
                 view = submission.frame(meta.lines[0], screen.lines, pane_id, **steer_options)
                 if steer and paste_acknowledged and not enter_attempted:
-                    view = submission.rendered_steer(view, text)
+                    view = submission.rendered_steer(view, text, screen.lines)
                     # Claude hides the interrupt hint while editing. Enter also
                     # submits normally if streaming ended during this paste.
-                    if (view and view.editor == 'claude' and view.steer_editor
+                    if (view and view.steer_editor
+                            and (view.editor == 'claude' or
+                                 (view.editor == 'codex' and view.running and view.turn_seconds is None
+                                  and submission.codex_draft_footer(screen.lines)))
                             and view.has_output_generation and view.identity == before.identity
                             and (not view.turn_marker or view.turn_marker == initial_turn.turn_marker)
                             and submission.steer_draft_matches(view, text)):
