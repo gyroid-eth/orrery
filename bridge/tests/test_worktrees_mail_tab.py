@@ -28,6 +28,8 @@ def rail_page():
 def test_rail_lazy_pause_and_keyboard(tour_browser):
     _, js = tour_browser
     assert wait(js, "!railTabs.hidden")
+    assert js("""[railMail,railWork].every(t=>t.title===t.ariaLabel &&
+        t.querySelector('svg[aria-hidden=true]') && t.lastElementChild.tagName==='SPAN')""")
     assert js("railJobs.hidden && !railJobs.firstChild && mail.clientHeight>0")
     js("""liveRosterAgents=[{running:true,open_stickers:{count:2}}];
         document.dispatchEvent(new Event('oc:peer-preview-data'));

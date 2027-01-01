@@ -1,9 +1,10 @@
 #railTabs{display:flex;align-items:stretch;gap:16px;flex:none;margin:0 12px;border-bottom:1px solid var(--hair)}
-#railTabs button{background:none;border:0;padding:0 1px;min-height:37px;cursor:pointer;
-  display:flex;align-items:center;gap:6px;color:var(--ink-dim);font:500 calc(var(--right-text-size,12px) + 3px) var(--serif)}
-#railTabs button:hover,#railTabs [aria-selected=true]{color:var(--ink)}
-#railTabs [aria-selected=true]{box-shadow:inset 0 -2px var(--amber)}
-#railTabs button:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
+#railTabs button{background:none;border:0;padding:0 1px;min-height:30px;cursor:pointer;
+  display:flex;align-items:center;gap:5px;color:var(--ink-dim);font:500 var(--right-text-size,11px)/1 var(--rail-sans)}
+#railTabs svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#railTabs button:hover{color:var(--ink)}
+#railTabs [aria-selected=true]{color:var(--amber);box-shadow:inset 0 -2px currentColor}
+#railTabs button:focus-visible{outline:1px solid var(--amber);outline-offset:1px}
 #railTabs span{color:var(--amber);background:color-mix(in srgb,currentColor 14%,transparent);
   border-radius:5px;padding:2px 4px;font:600 var(--right-text-size,12px)/1 system-ui}
 #railMail span{color:#9dcaff}
