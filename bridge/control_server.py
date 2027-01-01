@@ -2257,7 +2257,13 @@ class TmuxControlBridge:
                                  (view.editor == 'codex' and view.running and view.turn_seconds is None
                                   and submission.codex_draft_footer(screen.lines)))
                             and view.has_output_generation and view.identity == before.identity
-                            and (not view.turn_marker or view.turn_marker == initial_turn.turn_marker)
+                            and (not view.turn_marker or view.turn_marker == initial_turn.turn_marker
+                                 # Codex folds the earlier prompt to a single ellipsized row.
+                                 or (view.editor == 'codex' and initial_turn.turn_marker.startswith('› ')
+                                     and view.turn_marker.startswith(initial_turn.turn_marker + ' ')
+                                     and view.turn_marker.endswith('…')
+                                     and submission._row_width(initial_turn.turn_marker) >=
+                                     int(view.key_state.split(':')[8]) - 4))
                             and submission.steer_draft_matches(view, text)):
                         # The previous prompt may scroll off during streaming.
                         view = replace(view, running=True, turn_marker=initial_turn.turn_marker)

@@ -166,7 +166,8 @@ def run_editor(harness, state, width, entered):
             prompt = '› '
             after = ['', '  gpt-fixture default · Context 100% left']
             if state in ('voice-footer', 'voice-mixed'):
-                before = ['  Streaming reply' if text else '› Earlier request', '', border]
+                previous = '› ' + 'x' * (width - 6)
+                before = [previous + (' y…' if text else ''), '', border]
                 after = [border, '  Fixture status', '  continued',
                          '  tab to queue message · esc to interrupt' if text else
                          '  ← for agents · esc to interrupt     ⚠ 2 warnings · f2 to view']
