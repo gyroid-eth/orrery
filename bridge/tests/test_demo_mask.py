@@ -235,3 +235,253 @@ def test_strict_location_mask_leaves_slash_commands(raw, shown):
       const strict=M.create({...D.id,hideLocations:true});
       console.log(JSON.stringify(strict.mask(D.raw)));
     """, id=IDENTITY, raw=raw) == shown
+
+
+# ---------------------------------------------------------------- badge placement
+
+def test_demo_badge_shown_on_desktop_and_omitted_on_mobile_pages():
+    mode_js = BRIDGE / "demo_mode.js"
+    script = """
+      const fs = require('fs');
+      const vm = require('vm');
+      const maskCode = fs.readFileSync(D.maskJs, 'utf8');
+      const modeCode = fs.readFileSync(D.modeJs, 'utf8');
+      function runCase({ mobileDemo = false, selector = '', preExistingBadge = false }) {
+        const appended = [];
+        const attrs = new Map();
+        const makeEl = tag => ({
+          nodeType: 1,
+          nodeName: tag.toUpperCase(),
+          className: '',
+          textContent: '',
+          hidden: false,
+          attrs: {},
+          setAttribute(k, v) { this.attrs[k] = v; },
+          getAttribute(k) { return this.attrs[k] || null; },
+          hasAttribute(k) { return k in this.attrs; },
+          appendChild() {},
+          querySelector() { return { textContent: '', href: '', addEventListener() {} }; },
+          querySelectorAll() { return []; },
+        });
+        if (preExistingBadge) {
+          const existing = makeEl('div');
+          existing.className = 'demo-badge';
+          appended.push(existing);
+        }
+        const docEl = {
+          nodeType: 1,
+          nodeName: 'HTML',
+          setAttribute(k, v) { attrs.set(k, v); },
+          getAttribute(k) { return attrs.get(k) || null; },
+          hasAttribute(k) { return attrs.has(k); },
+          appendChild() {},
+          querySelectorAll() { return []; },
+        };
+        const body = {
+          nodeType: 1,
+          nodeName: 'BODY',
+          appendChild(el) { appended.push(el); return el; },
+          querySelectorAll() { return []; },
+        };
+        const doc = {
+          documentElement: docEl,
+          head: { appendChild() {} },
+          body,
+          createElement: makeEl,
+          createTreeWalker() { return { nextNode() { return null; } }; },
+          querySelector(sel) {
+            if (sel === '.demo-badge') return appended.find(e => e.className === 'demo-badge') || null;
+            if (sel === '.mobile-brand,.reader-bar') return selector ? {} : null;
+            return null;
+          },
+          querySelectorAll() { return []; },
+          addEventListener() {},
+        };
+        docEl.ownerDocument = doc;
+        const ctx = {
+          document: doc,
+          location: { search: '?demo=1', href: 'http://127.0.0.1/?demo=1', reload() {}, replace() {} },
+          localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+          MutationObserver: class { observe() {} disconnect() {} },
+          requestAnimationFrame() { return 1; },
+          setTimeout, clearTimeout, URL, URLSearchParams, Promise, console,
+          addEventListener() {},
+          removeEventListener() {},
+        };
+        ctx.window = ctx;
+        ctx.OrreryDemoBootstrap = { on: true, words: [], identity: D.id };
+        if (mobileDemo) ctx.OrreryMobileDemo = {};
+        vm.createContext(ctx);
+        vm.runInContext(maskCode, ctx);
+        vm.runInContext(modeCode, ctx);
+        return ctx.OrreryDemo.ready.then(() => {
+          const badge = appended.find(e => e.className === 'demo-badge') || null;
+          const afterStart = {
+            count: appended.filter(e => e.className === 'demo-badge').length,
+            hidden: badge ? badge.hidden : null,
+            text: badge ? badge.textContent : null,
+            aria: badge ? badge.attrs['aria-label'] : null,
+            demoAttr: attrs.get('data-demo'),
+          };
+          ctx.OrreryDemo.refresh({ on: false, identity: D.id, words: [] });
+          const afterOff = { hidden: badge ? badge.hidden : null, demoAttr: attrs.get('data-demo') };
+          ctx.OrreryDemo.refresh({ on: true, identity: D.id, words: [] });
+          const afterOn = { hidden: badge ? badge.hidden : null, demoAttr: attrs.get('data-demo') };
+          return { afterStart, afterOff, afterOn };
+        });
+      }
+      Promise.all([
+        runCase({}),
+        runCase({ mobileDemo: true, selector: '.mobile-brand' }),
+        runCase({ selector: '.reader-bar', preExistingBadge: true }),
+      ]).then(res => console.log(JSON.stringify(res)));
+    """
+    done = subprocess.run(
+        [NODE, "-e", f"const D={json.dumps({'maskJs': str(MASK_JS), 'modeJs': str(mode_js), 'id': IDENTITY})};" + script],
+        capture_output=True, text=True, check=True,
+    )
+    desktop, mobile, reader = json.loads(done.stdout)
+    assert desktop["afterStart"] == {
+        "count": 1, "hidden": False, "text": "DEMO", "aria": "Demo mode", "demoAttr": "on",
+    }
+    assert desktop["afterOff"] == {"hidden": True, "demoAttr": "off"}
+    assert desktop["afterOn"] == {"hidden": False, "demoAttr": "on"}
+    assert mobile["afterStart"] == {
+        "count": 0, "hidden": None, "text": None, "aria": None, "demoAttr": "on",
+    }
+    assert reader["afterStart"]["demoAttr"] == "on"
+    assert reader["afterOn"] == {"hidden": True, "demoAttr": "on"}
+
+
+def test_demo_mode_hides_two_letter_initials_in_shared_stylesheet():
+    mode_js = (BRIDGE / "demo_mode.js").read_text(encoding="utf-8")
+    assert 'html[data-demo="on"] .initials{visibility:hidden!important}' in mode_js
+
+
+def test_attach_frame_and_refresh_sync_demo_state_and_initials_style_to_child_iframes():
+    mode_js = BRIDGE / "demo_mode.js"
+    script = """
+      const fs = require('fs');
+      const vm = require('vm');
+      const maskCode = fs.readFileSync(D.maskJs, 'utf8');
+      const modeCode = fs.readFileSync(D.modeJs, 'utf8');
+      function makeDoc(iframes = [], withHead = true) {
+        const attrs = new Map();
+        const styles = [];
+        const docEl = {
+          nodeType: 1,
+          nodeName: 'HTML',
+          setAttribute(k, v) { attrs.set(k, v); },
+          getAttribute(k) { return attrs.get(k) || null; },
+          hasAttribute(k) { return attrs.has(k); },
+          appendChild(el) { if (el.nodeName === 'STYLE') styles.push(el); return el; },
+          querySelectorAll() { return []; },
+        };
+        const head = withHead ? { appendChild(el) { if (el.nodeName === 'STYLE') styles.push(el); return el; } } : null;
+        const body = { nodeType: 1, nodeName: 'BODY', appendChild() {}, querySelectorAll() { return []; } };
+        const doc = {
+          documentElement: docEl,
+          head,
+          body,
+          defaultView: { addEventListener() {}, removeEventListener() {} },
+          createElement(tag) {
+            return {
+              nodeType: 1,
+              nodeName: tag.toUpperCase(),
+              id: '',
+              className: '',
+              textContent: '',
+              hidden: false,
+              attrs: {},
+              setAttribute(k, v) { this.attrs[k] = v; },
+              getAttribute(k) { return this.attrs[k] || null; },
+              hasAttribute(k) { return k in this.attrs; },
+              appendChild() {},
+              querySelector() { return { textContent: '', href: '', addEventListener() {} }; },
+              querySelectorAll() { return []; },
+            };
+          },
+          createTreeWalker() { return { nextNode() { return null; } }; },
+          querySelector(sel) {
+            if (sel === 'style[data-orrery-demo-frame]') return styles.find(s => 'data-orrery-demo-frame' in s.attrs) || null;
+            return null;
+          },
+          querySelectorAll(sel) { return sel === 'iframe' ? iframes : []; },
+          addEventListener() {},
+        };
+        docEl.ownerDocument = doc;
+        return { doc, attrs, styles };
+      }
+      function makeFrame(childDoc) {
+        const props = new Map();
+        return {
+          contentDocument: childDoc,
+          style: {
+            setProperty(k, v) { props.set(k, v); },
+            removeProperty(k) { props.delete(k); },
+            getPropertyValue(k) { return props.get(k) || ''; },
+          },
+        };
+      }
+      const nested = makeDoc([], false);
+      const child = makeDoc([makeFrame(nested.doc)], true);
+      const childFrame = makeFrame(child.doc);
+      const parent = makeDoc([childFrame], true);
+      const ctx = {
+        document: parent.doc,
+        location: { search: '?demo=1', href: 'http://127.0.0.1/?demo=1', reload() {}, replace() {} },
+        localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+        MutationObserver: class { observe() {} disconnect() {} },
+        requestAnimationFrame() { return 1; },
+        cancelAnimationFrame() {},
+        setTimeout, clearTimeout, URL, URLSearchParams, Promise, console,
+        addEventListener() {},
+        removeEventListener() {},
+      };
+      ctx.window = ctx;
+      ctx.OrreryDemoBootstrap = { on: true, words: [], identity: D.id };
+      vm.createContext(ctx);
+      vm.runInContext(maskCode, ctx);
+      vm.runInContext(modeCode, ctx);
+      ctx.OrreryDemo.ready.then(() => {
+        const detach = ctx.OrreryDemo.attachFrame(childFrame);
+        const afterAttach = {
+          demoAttr: child.attrs.get('data-demo'),
+          styleCount: child.styles.length,
+          css: child.styles[0]?.textContent || '',
+          visibility: childFrame.style.getPropertyValue('visibility'),
+        };
+        // Re-attaching the same document must not duplicate the injected style.
+        ctx.OrreryDemo.attachFrame(childFrame);
+        const styleCountAfterReattach = child.styles.length;
+        ctx.OrreryDemo.refresh({ on: false, identity: D.id, words: [] });
+        const afterOff = {
+          childDemo: child.attrs.get('data-demo'),
+          nestedDemo: nested.attrs.get('data-demo'),
+          childStyles: child.styles.length,
+          nestedStyles: nested.styles.length,
+        };
+        ctx.OrreryDemo.refresh({ on: true, identity: D.id, words: [] });
+        const afterOn = {
+          childDemo: child.attrs.get('data-demo'),
+          nestedDemo: nested.attrs.get('data-demo'),
+          childStyles: child.styles.length,
+          nestedStyles: nested.styles.length,
+        };
+        detach();
+        console.log(JSON.stringify({ afterAttach, styleCountAfterReattach, afterOff, afterOn }));
+      });
+    """
+    done = subprocess.run(
+        [NODE, "-e", f"const D={json.dumps({'maskJs': str(MASK_JS), 'modeJs': str(mode_js), 'id': IDENTITY})};" + script],
+        capture_output=True, text=True, check=True,
+    )
+    result = json.loads(done.stdout)
+    assert result["afterAttach"]["demoAttr"] == "on"
+    assert result["afterAttach"]["styleCount"] == 1
+    assert 'html[data-demo="on"] .initials{visibility:hidden!important}' in result["afterAttach"]["css"]
+    assert ".demo-field-mask" in result["afterAttach"]["css"]
+    assert result["afterAttach"]["visibility"] == ""
+    assert result["styleCountAfterReattach"] == 1
+    assert result["afterOff"] == {"childDemo": "off", "nestedDemo": "off", "childStyles": 1, "nestedStyles": 1}
+    assert result["afterOn"] == {"childDemo": "on", "nestedDemo": "on", "childStyles": 1, "nestedStyles": 1}

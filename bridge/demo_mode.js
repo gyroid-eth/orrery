@@ -122,6 +122,11 @@
 
   const html=document.documentElement;
   html.setAttribute('data-demo','pending');
+  const FRAME_STYLE=
+    'html[data-demo="on"] .initials{visibility:hidden!important}'+
+    '.demo-field-mask{position:absolute;pointer-events:none;overflow:hidden;box-sizing:border-box;'+
+    'border-color:transparent!important;background:transparent!important;z-index:1}'+
+    '.demo-field-mask>span{display:block;white-space:pre-wrap;word-wrap:break-word}';
   const style=document.createElement('style');
   style.textContent=
     'html[data-demo="pending"] body,html[data-demo="failed"] body{visibility:hidden}'+
@@ -133,9 +138,7 @@
     'font:600 10px/1 "IBM Plex Mono",Menlo,monospace;letter-spacing:.12em;padding:4px 6px;'+
     'border:1px solid currentColor;border-radius:3px;opacity:.55;color:var(--muted,#9a968a);'+
     'background:var(--bg,#0a0a0c)}'+
-    '.demo-field-mask{position:absolute;pointer-events:none;overflow:hidden;box-sizing:border-box;'+
-    'border-color:transparent!important;background:transparent!important;z-index:1}'+
-    '.demo-field-mask>span{display:block;white-space:pre-wrap;word-wrap:break-word}';
+    FRAME_STYLE;
   document.head.appendChild(style);
 
   // ---------------------------------------------------------------- terminal rows
@@ -436,6 +439,18 @@
     };
   }
 
+  function syncFrameDoc(doc,on){
+    if(!doc||!doc.documentElement)return;
+    if(!doc.querySelector?.('style[data-orrery-demo-frame]')){
+      const frameStyle=doc.createElement('style');
+      frameStyle.id='orrery-demo-frame-style';
+      frameStyle.setAttribute('data-orrery-demo-frame','');
+      frameStyle.textContent=FRAME_STYLE;
+      (doc.head||doc.documentElement).appendChild(frameStyle);
+    }
+    doc.documentElement.setAttribute('data-demo',on?'on':'off');
+  }
+
   /* A frame is hidden whenever it may be showing a document that is not yet
      masked: from the moment its src changes or its page unloads, until the
      next document has been observed (which masks it as it is parsed). */
@@ -455,6 +470,7 @@
       if(doc&&doc.documentElement&&doc!==waitingFor){
         if(!doc.__orreryDemoObserved){
           release?.();
+          syncFrameDoc(doc,api.on);
           const unobserve=observe(doc),view=doc.defaultView;
           const leave=()=>{hide();waitingFor=doc;release();};
           view?.addEventListener('pagehide',leave,{once:true});
@@ -520,6 +536,9 @@
     panel.querySelector('.demo-plain').href=plain.toString();
     panel.querySelector('.demo-retry').addEventListener('click',()=>{panel.remove();html.setAttribute('data-demo','pending');load();});
   }
+  function hasOwnDemoBadge(){
+    return Boolean(window.OrreryMobileDemo||document.querySelector('.mobile-brand,.reader-bar'));
+  }
   function load(){
     const abort=typeof AbortController==='function'?new AbortController():null;
     const timer=setTimeout(()=>abort&&abort.abort(),IDENTITY_TIMEOUT_MS);
@@ -535,9 +554,11 @@
         api.known=true;useMasker(masker);
         const start=()=>{
           observe(document);
-          const badge=document.createElement('div');
-          badge.className='demo-badge';badge.setAttribute('aria-label','Demo mode');badge.textContent='DEMO';
-          document.body.appendChild(badge);
+          if(!hasOwnDemoBadge()){
+            const badge=document.createElement('div');
+            badge.className='demo-badge';badge.setAttribute('aria-label','Demo mode');badge.textContent='DEMO';
+            document.body.appendChild(badge);
+          }
           window.addEventListener('copy',realCopy);
           requestAnimationFrame(followFields);
           html.setAttribute('data-demo','on');
@@ -556,10 +577,16 @@
     if(on&&!masker.active)throw new Error('No names to mask');
     api.on=on;useMasker(masker);remasking=true;
     try{
-      const visit=doc=>{walk(doc.documentElement);for(const frame of doc.querySelectorAll('iframe')){try{if(frame.contentDocument)visit(frame.contentDocument);}catch(_){}}};
+      const visit=doc=>{
+        if(doc!==document)syncFrameDoc(doc,on);
+        walk(doc.documentElement);
+        for(const frame of doc.querySelectorAll('iframe')){
+          try{if(frame.contentDocument)visit(frame.contentDocument);}catch(_){}
+        }
+      };
       visit(document);for(const field of fields)syncField(field);
     }finally{remasking=false;}
-    const badge=document.querySelector('.demo-badge');if(badge)badge.hidden=!on;
+    const badge=document.querySelector('.demo-badge');if(badge)badge.hidden=!on||hasOwnDemoBadge();
     html.setAttribute('data-demo',on?'on':'off');
   };
   load();
