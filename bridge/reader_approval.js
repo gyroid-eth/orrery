@@ -342,8 +342,17 @@
         (/↑\/↓ (?:to select, Enter to confirm|で選択、Enter で確定)/.test(text)&&/(?:^|\n) *⚠\uFE0F? +❯(?:\n|$)/.test(text))||
         /─{3,} (?:Awaiting approval|⏳ 等待审批) · |Allow this operation\?|要允许这次操作吗？|Esc (?:reject|拒绝)/.test(text)||
         LOCALIZED_QUESTION_HINTS.some(hint=>text.includes(hint));
-      // A failed inspection must use the latest screen, including redraws while it was pending.
-      if(row.pending){row.dirty=true;return;}
+      // The bridge can see a startup menu before xterm paints it. Keep a
+      // pressed button only when the whole display matches that ready menu.
+      const sameStartup=readyMenu&&row.data.startup&&
+        lines.map(line=>line.trim()).filter(Boolean).join('\n')===[
+          row.data.body,...row.data.choices.map(c=>(c.id===row.data.selected?'❯ ':'')+c.label),row.data.control
+        ].join('\n');
+      if(row.pending){
+        // A different frame must block the old choices even mid-inspection.
+        if(row.pending.background&&row.data.startup&&!sameStartup){row.pending.background=false;paint();}
+        row.dirty=true;return;
+      }
       if(!row.candidate){
         dismissUnavailable(row);
         if(!['none','closed'].includes(row.state))transmit(row,{type:'approval-inspect'});
@@ -352,7 +361,7 @@
       // A redraw during every inspect can otherwise renew the disabled state
       // indefinitely. An answer supersedes this follow-up by request ID and
       // the bridge checks the token against the live menu before input.
-      const background=followUp&&readyMenu&&row.data.harness==='dsh';
+      const background=sameStartup||(followUp&&readyMenu&&row.data.harness==='dsh');
       transmit(row,{type:'approval-inspect'},undefined,background);
     }
     function receive(message){

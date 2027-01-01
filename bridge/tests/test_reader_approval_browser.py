@@ -172,6 +172,37 @@ def test_reader_startup_confirmation_chain(approval_browser):
          settled=lambda: 'Starting original task' in pane.capture())
 
 
+@pytest.mark.parametrize('changed', [False, True])
+def test_startup_confirmation_redraw_during_click(approval_browser, changed):
+    js,wait,client,pane,_ = approval_browser
+    pane.consent(TRUST)
+    wait("document.querySelectorAll('.reader-approval-choice:enabled')[1]?.title==='Yes, I trust this folder'")
+    x,y=js("""(()=>{
+        window.pressed=document.querySelectorAll('.reader-approval-choice')[1];
+        const box=pressed.getBoundingClientRect();
+        window.answers=0;const originalSend=send;
+        send=m=>{if(m.type==='approval-answer')answers++;return originalSend(m)};
+        window.originalHandle=handle;
+        handle=m=>{if(m.type==='approval')window.heldCheck=m;else originalHandle(m)};
+        return [box.x+box.width/2,box.y+box.height/2];
+    })()""")
+    client.call('Input.dispatchMouseEvent',type='mousePressed',x=x,y=y,button='left',clickCount=1)
+    # A blank line changes the terminal frame, but not the parsed question.
+    pane.consent('\n'+(TRUST.replace('/fixture/workspace','/fixture/other') if changed else TRUST))
+    wait("window.heldCheck?.state==='ready'")
+    assert js("heldCheck.token!==approvalTrace.at(-1).token") is changed
+    assert js("pressed.isConnected&&!pressed.disabled") is not changed
+    client.call('Input.dispatchMouseEvent',type='mouseReleased',x=x,y=y,button='left',clickCount=1)
+    js("handle=originalHandle;handle(heldCheck)")
+    assert js("answers") == (0 if changed else 1)
+    if changed:
+        wait("document.querySelector('.reader-approval-lead').textContent.includes('/fixture/other')")
+        assert not pane.keys.exists()
+    else:
+        wait("approvalTrace.some(m=>m.state==='sent')",settled=lambda:'Starting original task' in pane.capture())
+        assert b''.join(bytes(json.loads(line)) for line in pane.keys.read_text().splitlines())==b'\x1b[B\r'
+
+
 @pytest.mark.parametrize('approval_browser', ['unconfirmed'], indirect=True)
 def test_history_error_only_hidden_during_startup(approval_browser):
     js,wait,_,pane,_ = approval_browser
