@@ -67,7 +67,7 @@ def telemetry_fixture(root):
     return module
 
 
-def exercise_browser(url, tmp_path, previous_html, busy):
+def exercise_browser(url, tmp_path, previous_html, busy, queue_without_paste_flag):
     port = _free_port()
     log = tmp_path / 'chromium.log'
     with log.open('wb') as output:
@@ -114,6 +114,10 @@ def exercise_browser(url, tmp_path, previous_html, busy):
         if busy:
             camera.input('#promptInput', 'First line\nSecond line')
             camera.key('Enter')
+            if queue_without_paste_flag:
+                camera.wait("toastEl.textContent.includes('the terminal could not safely paste this input')")
+                assert camera.js(r"promptInput.value==='First line\nSecond line' && promptUnconfirmed.hidden && !promptRefusal.hidden")
+                return
             camera.wait('toastEl.textContent.includes("Draft in Fixture@node-b\'s terminal, awaiting submission")')
             camera.wait(f"document.querySelector('{output_selector}')?.textContent.includes('Second line')")
             camera.key('Enter')
@@ -160,8 +164,9 @@ def exercise_browser(url, tmp_path, previous_html, busy):
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(not CHROMIUM, reason='set ORRERY_CHROME or install Chromium')
-@pytest.mark.parametrize('busy', [False, True], ids=['keys-and-multiline', 'busy-commit'])
-async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, busy):
+@pytest.mark.parametrize('route', ['keys-and-multiline', 'busy-commit', 'busy-queue'])
+async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, route):
+    busy = route != 'keys-and-multiline'
     root = os.environ.get('ORRERY_TELEMETRY_ROOT')
     if not root:
         pytest.skip('ORRERY_TELEMETRY_ROOT points at the Telemetry peer-relay checkout')
@@ -198,6 +203,9 @@ async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, busy):
 
         monkeypatch.setattr(pane_submission, 'observed_key_command', reject_enter)
     with remote_editor(tmp_path, busy) as (boundary, call, entered):
+        # Before tmux 3.7 the native queue cannot verify bracketed paste for multiline input.
+        queue_without_paste_flag = (route == 'busy-queue' and
+                                    not call('display-message', '-p', '#{bracket_paste_flag}').stdout.strip())
         adapter = backend.create_app(boundary, mobile_input_enabled=True)
         adapter[mobile_access.INPUT_KEY].resolver = FixturePaneResolver(call)
         async with TestServer(adapter, host='127.0.0.1') as remote, ClientSession() as client:
@@ -234,9 +242,17 @@ async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, busy):
                             return web.json_response({'agents': [], 'messages': [], 'nodes': [], 'links': []})
                         body = await request.read()
                         relay_requests.append((request.path, json.loads(body) if body else None))
+                        # Multiline messages now use the native queue. If its first
+                        # probe fails, the same draft must be protected on commit.
+                        if (route == 'busy-commit' and request.path.endswith('/queue')
+                                and json.loads(body)['action'] == 'capability'
+                                and not any(path.endswith('/prepare') for path, _ in relay_requests)):
+                            return web.json_response({'error': 'peer_relay_timeout'}, status=503)
                         if request.path.endswith('/keys') and body and json.loads(body)['key'] == 'x':
                             return web.json_response({'error': 'peer_relay_timeout'}, status=503)
                         headers = {'Content-Type': 'application/json'} if body else {}
+                        if 'X-ORRERY-Mobile-Steer' in request.headers:
+                            headers['X-ORRERY-Mobile-Steer'] = request.headers['X-ORRERY-Mobile-Steer']
                         async with client.request(request.method, f'http://127.0.0.1:{dashboard_port}{request.rel_url}',
                                                   data=body or None, headers=headers) as response:
                             data = await response.read()
@@ -263,15 +279,21 @@ async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, busy):
                             desktop.middlewares.append(web.middleware(show_cockpit))
                         async with TestServer(desktop, host='127.0.0.1') as cockpit:
                             await asyncio.to_thread(exercise_browser, str(cockpit.make_url('/cockpit.html?peer_preview=1')),
-                                                     tmp_path, previous_html, busy)
+                                                     tmp_path, previous_html, busy, queue_without_paste_flag)
                 finally:
                     await asyncio.to_thread(fixture._teardown_bridge_stack, stack)
 
         if busy:
             assert not entered.exists()
+            if queue_without_paste_flag:
+                assert receipts == [('queue', 'refused', 'paste-unavailable')]
+                screen = call('capture-pane', '-p').stdout
+                assert 'First line' not in screen and 'Second line' not in screen
+                return
             assert 'Second line' in call('capture-pane', '-p').stdout
-            assert receipts == [('commit', 'drafted', 'screen-changed-before-key'),
-                                ('queue', 'refused', 'editor-not-empty')]
+            first = (('commit', 'drafted', 'screen-changed-before-key') if route == 'busy-commit'
+                     else ('queue', 'drafted', None))
+            assert receipts == [first, ('queue', 'refused', 'editor-not-empty')]
             return
 
     assert [json.loads(line) for line in entered.read_text().splitlines()] == [

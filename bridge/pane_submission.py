@@ -163,6 +163,9 @@ CODEX_WORK_CLOCK = r'\((?:\d{1,16}h )?(?:[0-5]?\dm )?[0-5]?\ds • esc to interr
 CODEX_PASTE = _core.CODEX_PASTE
 CODEX_PASTE_STYLE = _core.CODEX_PASTE_STYLE
 CODEX_QUEUE_HINT = _core.CODEX_QUEUE_HINT
+CODEX_INTERRUPT_FOOTER = re.compile(
+    r'(?:← for agents|tab to queue message) · esc to interrupt'
+    r'(?: +⚠ [1-9]\d*(?: warnings? · f2 to view| · f2))?')
 CODEX_WORKING = re.compile(
     r'^[•◦] (?P<label>' + CODEX_WORK_LABEL + ') ' + CODEX_WORK_CLOCK
     + r'(?: · [1-9]\d* background terminals? running'
@@ -256,6 +259,9 @@ class Frame(_core.FrameProperties):
     paste_chars: int | None = None
     codex_queue_hint: bool = False
     paste_lines: int | None = None
+    # Narrow dsh cards show only counts. DraftReceipt also accepts cards
+    # with a preview from other adapters.
+    dsh_paste_preview: str | None = None
     command_ends_at_cursor: bool = False
     mcp_preparing: bool = False
     bash_mode: bool = False
@@ -274,6 +280,12 @@ class Frame(_core.FrameProperties):
     # Rows of a scrolled Antigravity draft: those hidden above and those shown.
     draft_rows: int | None = None
     agy_queued_spinner: bool = False
+    # On older tmux only the live control connection can attest to a stable read.
+    steer_revision: tuple[int, int] | None = None
+
+    @property
+    def steer_observed(self):
+        return self.has_output_generation or self.steer_revision is not None
 
 
 def plain_steer_text(text):
@@ -484,6 +496,36 @@ def steer_draft_matches(view, text):
     if '\r' in text:
         return False
     return '\n'.join(view.steer_wrap_rows) == text
+
+
+def codex_draft_footer(lines):
+    footer = next((_core.SGR.sub('', line).strip() for line in reversed(lines) if line.strip()), '')
+    return footer.startswith(CODEX_QUEUE_HINT) and CODEX_INTERRUPT_FOOTER.fullmatch(footer) is not None
+
+
+def rendered_steer(view, text, lines, *, voice=False):
+    """Check application-painted rows against one acknowledged single-line paste."""
+    if (view is None or not view.steer_editor
+            or not (view.editor in ('claude', 'hermes', 'codex') or voice and view.editor == 'dsh')
+            or not view.steer_observed or not text or '\n' in text or '\r' in text):
+        return view
+    rows = view.steer_wrap_rows
+    if len(rows) < 2 or not all(rows):
+        return view
+    if view.editor == 'codex' and not codex_draft_footer(lines):
+        return view
+    # TUI line breaks can leave several unused cells before a wide glyph.
+    # Match every character, allowing only one dropped separator at a break.
+    offset = 0
+    for i, row in enumerate(rows):
+        if i and text.startswith(' ' + row, offset):
+            offset += 1
+        if not text.startswith(row, offset):
+            return view
+        offset += len(row)
+    if offset != len(text):
+        return view
+    return replace(view, steer_wrap_rows=(text,), steer_draft_visible=True)
 
 
 def verified_wrap(view, lines, joined, cursor):
@@ -943,6 +985,9 @@ class _CockpitParser(_core.ScreenParser):
             or (editor == 'claude' and _claude_running(
                 lines, plain, start, tail, pasted_draft=bool(steer and composer.framed and draft), pane_width=pane_width))
             or (editor == 'codex' and _codex_running(activity, lines[max(0, start - 16):start], steer=steer))
+            or (steer and editor == 'codex' and composer.framed and bool(tail)
+                and tail[-1].startswith(CODEX_QUEUE_HINT if draft else '← for agents')
+                and CODEX_INTERRUPT_FOOTER.fullmatch(tail[-1]) is not None)
             or (editor == 'dsh' and 'esc to interrupt' in tail[1:])
             or (editor == 'agy' and _agy_running(above, tail, menu=composer.menu))
         )
@@ -1054,6 +1099,12 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
         steer_question_blocked = _steer_question_blocked
     parser = _CockpitParser(steer=steer, pane_width=pane_width, agy_completion=agy_completion,
                             steer_question_blocked=steer_question_blocked)
+    # Restore only a right-clipped, italic compact Hermes placeholder.
+    # The parser still checks the caret, busy glyph and status bar.
+    hint = '☤ msg=interrupt · /queue · /bg · /steer · Ctrl+C cancel'
+    if (steer and 18 <= pane_width < len(hint) and lines
+            and lines[-1] == '\x1b[3m\x1b[38;5;136m' + hint[:pane_width]):
+        lines = [*lines[:-1], lines[-1] + hint[pane_width:]]
     return parser.parse(fields, lines, pane)
 
 

@@ -130,7 +130,7 @@ def run_editor(harness, state, width, entered):
 
     tty.setraw(0)
     border = '─' * width
-    busy = state in BUSY_STATES
+    busy = state in BUSY_STATES or state.startswith('voice-')
     agy_candidates = (('/log', '/logout', '/changelog') if state == 'slash-candidate-up'
                       else ('/logout', '/log', '/changelog'))
     queued = []
@@ -145,6 +145,8 @@ def run_editor(harness, state, width, entered):
         before = ['', '']
         hint = ''
         if harness == 'claude':
+            if state == 'voice-stream':
+                before.append('❯ Earlier request…' if text else '❯ Earlier request with details')
             if selected:
                 before += [f'  ❯ {selected}  Fixture command']
                 if selected == '/log':
@@ -154,7 +156,7 @@ def run_editor(harness, state, width, entered):
             before += [border]
             prompt = '❯\xa0'
             after = [border, '  Fixture status | Opus | ctx: 22% used', '  ⏵⏵ auto mode on']
-            if busy:
+            if busy and not (state == 'voice-stream' and text):
                 after[-1] += ' · esc to interrupt'
         elif harness == 'codex':
             if busy:
@@ -163,7 +165,18 @@ def run_editor(harness, state, width, entered):
                 before += [f'\x1b[1;7m› {selected}  Fixture command\x1b[0m', '']
             prompt = '› '
             after = ['', '  gpt-fixture default · Context 100% left']
+            if state in ('voice-footer', 'voice-mixed'):
+                before = (['› Earlier request…'] if text else
+                          ['› Earlier request with details', '  continued on another line'])
+                before += ['', border]
+                after = [border, '  Fixture status', '  continued',
+                         '  tab to queue message · esc to interrupt' if text else
+                         '  ← for agents · esc to interrupt     ⚠ 2 warnings · f2 to view']
         elif harness == 'dsh':
+            if state == 'voice-scroll' and busy and not text:
+                before[0] = '❯ Earlier prompt'
+            if state == 'voice-tool':
+                before[:2] = ['❯ Earlier prompt', 'Tool complete' if text else 'Running tool']
             if selected:
                 before += ['╭─ commands · 1 item ─╮', f'│ ❯ {selected[1:]}  Fixture │', '╰' + '─' * 22 + '╯']
             before += [border]
@@ -217,9 +230,20 @@ def run_editor(harness, state, width, entered):
                 after = []
         else:
             draft = (prompt + text + hint).split('\n')
+            if state == 'voice-long' and text:
+                parts, column = wrap_notice('', text, width - len(prompt))
+                draft = [prompt + parts[0], *(' ' * len(prompt) + row for row in parts[1:])]
+                column += len(prompt)
+            elif state in ('voice-wrap', 'voice-mixed', 'voice-footer') and text:
+                import textwrap
+                if harness in ('claude', 'codex'):
+                    draft = textwrap.wrap(prompt + text, width, subsequent_indent='  ')
+                else:
+                    draft = [draft[0][i:i+width] for i in range(0, len(draft[0]), width)]
             if state == 'slow-paste':
                 draft = [draft[0], *('  ' + row for row in draft[1:])]
-            column = len(draft[-1]) - len(hint)
+            if state != 'voice-long' or not text:
+                column = len(draft[-1]) - len(hint)
             if state == 'links':
                 linked = f'\x1b]8;;{LINK}\x1b\\{LINK}\x1b]8;;\x1b\\'
                 draft = [row.replace(LINK, linked) for row in draft]
@@ -303,7 +327,16 @@ def run_editor(harness, state, width, entered):
             # readable. Hold back its redraw and consume an early Enter.
             if select.select([0], [], [], .15)[0]:
                 assert os.read(0, 1) == b'\r'
-        show(draft)
+        if busy and state in ('voice-ended', 'voice-scroll', 'voice-edited'):
+            busy = state == 'voice-scroll'
+            show(draft + ('!' if state == 'voice-edited' else ''))
+            for _ in draft:
+                assert read_input() == b'\x7f'
+            busy = False
+            show()
+            continue
+        # A local replacement can leave both the row count and caret unchanged.
+        show(draft[:-1] + '!' if state == 'voice-mixed' else draft)
         if state in ('slash-candidate', 'slash-candidate-up', 'slash-candidate-tab-race') and draft == '/log':
             arrow = b'\x1b[A' if state == 'slash-candidate-up' else b'\x1b[B'
             assert b''.join(os.read(0, 1) for _ in range(3)) == arrow
@@ -531,6 +564,56 @@ class FixturePaneResolver:
         yield proof
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('state', ['voice-ended', 'voice-scroll', 'voice-edited', 'voice-tool', 'voice-long'])
+async def test_voice_steer_recovery(monkeypatch, state):
+    await check_routes(monkeypatch, 'dsh', state, 80)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('harness,state', [
+    ('codex', 'voice-footer'), ('codex', 'voice-mixed'),
+    ('claude', 'voice-stream'), ('claude', 'voice-wrap'), ('hermes', 'voice-wrap'),
+    ('claude', 'voice-mixed'), ('hermes', 'voice-mixed')])
+async def test_rendered_steer(monkeypatch, harness, state):
+    await check_routes(monkeypatch, harness, state, 80)
+
+
+def steer_capture(editor, width, rows, y, x):
+    state = f'1:100:%1:$1:@1:200:{y}:{x}:{width}:30:0:0:0'
+    meta = '\t'.join([str(Path.cwd()), '100', '%1', '200', str(y), '0', str(x), '1', editor, '', state, ''])
+    return submission.frame(meta, rows, '%1', steer=True)
+
+
+@pytest.mark.parametrize('width', [47, 60, 80, 81])
+@pytest.mark.parametrize('sample', ['画面の表示を確認してください。', 'Please check the screen. '])
+def test_narrow_steer_wrap(width, sample):
+    text = sample * 6 + 'OK'
+    parts, column = wrap_notice('', text, width - 4)
+    if not parts[-1]:
+        parts.pop()
+        column = width - 4
+    border = '─' * width
+    rows = [border, '❯ ' + parts[0].rstrip(), *('  ' + row.rstrip() for row in parts[1:]), border]
+    view = steer_capture('claude', width, rows, len(parts), column + 2)
+    assert submission.steer_draft_matches(submission.rendered_steer(view, text, rows), text)
+    changed = text.replace(sample, 'edited', 1)
+    assert not submission.steer_draft_matches(submission.rendered_steer(view, changed, rows), changed)
+
+
+def test_narrow_steer_hints():
+    rule = '─' * 47
+    codex = [rule, '› ', rule, '  Status', '  ← for agents · esc to interrupt     ⚠ 2 · f2']
+    assert steer_capture('codex', 47, codex, 1, 2).running
+
+
+@pytest.mark.parametrize('style,empty', [('\x1b[3m\x1b[38;5;136m', True), ('', False)])
+def test_narrow_steer_placeholder(style, empty):
+    rows = [' ☤ Fixture · 1m', '─' * 47, style + '☤ msg=interrupt · /queue · /bg · /steer · Ctrl+']
+    view = steer_capture('hermes', 47, rows, 2, 2)
+    assert view.running and view.empty is empty
+
+
 async def check_routes(monkeypatch, harness, state, width, *, rejected=None, legacy=None, mobile=False,
                        notices=(), preparing=False, race=None, picker_without_generation=None, hermes_retry=None,
                        delayed_command=None, spinner_event=None, repaint_text=None, prompts=None):
@@ -602,6 +685,46 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
 
                     view = await asyncio.wait_for(wait_for_editor(), timeout=5)
                     generation = view.key_state.partition(':')[0] if view.key_state else ''
+                    if state.startswith('voice-'):
+                        bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
+                        monkeypatch.setattr(submission, 'steer_process', lambda view: (123, 'fixture'))
+                        wire = 'First [Voice 1234abcd · Reply briefly in spoken language.]'
+                        async def send(text, mode=None):
+                            info = {}
+                            proof = dict(session='Fixture', pane_id=pane, incarnation=bridge._incarnation)
+                            result = await bridge.send_confirmed_input(
+                                pane, text, mode=mode, diagnostics=info, valid=lambda: True,
+                                claim=lambda: True, admission=lambda _: contextlib.nullcontext(proof))
+                            return result, info.get('reason')
+                        if state == 'voice-long':
+                            assert await send('確認してください。' * 20 + wire, 'steer') == ('refused', 'editor-not-ready')
+                            assert (await get_view()).empty and not entered.exists()
+                            wire = '確認してください。' * 2 + wire
+                            assert (await send(wire, 'steer'))[0] == 'accepted'
+                            assert json.loads(entered.read_text()) == wire
+                            return
+                        if state in ('voice-wrap', 'voice-mixed', 'voice-footer'):
+                            wire = 'Continue reading this sentence carefully. ' * 5 + (
+                                wire if harness == 'hermes' else 'Please reply.')
+                        first = await send(wire, 'steer')
+                        if state == 'voice-mixed':
+                            assert first[0] == 'unknown'
+                            assert (await get_view()).draft.endswith('!')
+                            assert not entered.exists()
+                        elif state in ('voice-tool', 'voice-stream', 'voice-wrap', 'voice-footer'):
+                            assert first[0] == 'accepted'
+                            assert json.loads(entered.read_text()) == ('/steer ' if harness == 'hermes' else '') + wire
+                        elif state == 'voice-edited':
+                            assert first[0] == 'unknown'
+                            assert (await send('Next')) == ('refused', 'editor-not-empty')
+                            assert (await get_view()).draft == wire + '!'
+                            assert not entered.exists()
+                        else:
+                            assert first == ('refused', 'steer-state-changed')
+                            assert (await send(wire))[0] == 'accepted'
+                            assert (await send('Next'))[0] == 'accepted'
+                            assert list(map(json.loads, entered.read_text().splitlines())) == [wire, 'Next']
+                        return
                     if delayed_command:
                         bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
                         fd = bridge.master_fd

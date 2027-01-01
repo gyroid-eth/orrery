@@ -721,7 +721,11 @@ def test_in_flight_async_clipboard_paste_is_discarded_after_preview_off(cockpit)
       OrreryPeerFixture.setEnabled(true);""")
     wait("OrreryPeerFixture.isEnabled()")
 
+    # Mounting the pin deck also refreshes the prompt, independently of paste.
+    wait("!!window.pinDeck")
     js("""(() => {
+      const paste = promptFiles.paste;
+      promptFiles.paste = read => (window.__pasteDone = paste(read));
       window.__delayedClipboardResolvers = [];
       window.__capturedLocalSends = [];
       window.__origFetch = window.fetch;
@@ -775,7 +779,7 @@ def test_in_flight_async_clipboard_paste_is_discarded_after_preview_off(cockpit)
     }
 
     # Resolve the stale clipboard read after preview OFF and verify nothing leaks to local composer or local send.
-    js("""(() => {
+    js("""(async () => {
       window.__cardRefreshCount = 0;
       const origRefresh = promptCard.refresh;
       promptCard.refresh = function(...args) {
@@ -790,10 +794,9 @@ def test_in_flight_async_clipboard_paste_is_discarded_after_preview_off(cockpit)
         }],
         paths: ['/fixture/stale-note.txt'],
       }));
-      window.__lateSettled = false;
-      setTimeout(() => { window.__lateSettled = true; }, 60);
+      await window.__pasteDone;
+      promptCard.refresh = origRefresh;
     })()""")
-    wait("window.__lateSettled === true")
 
     after_resolve = js("""(() => {
       const stateBeforeSend = {
@@ -801,6 +804,7 @@ def test_in_flight_async_clipboard_paste_is_discarded_after_preview_off(cockpit)
         filesCount: promptFiles.entries.length,
         filesHidden: document.getElementById('promptFiles').hidden,
         refreshCountDuringStaleResolve: window.__cardRefreshCount,
+        draft: promptInput.value,
       };
       promptInput.value = 'Local message after preview off';
       promptInput.dispatchEvent(new Event('input'));
@@ -815,6 +819,7 @@ def test_in_flight_async_clipboard_paste_is_discarded_after_preview_off(cockpit)
         "filesCount": 0,
         "filesHidden": True,
         "refreshCountDuringStaleResolve": 0,
+        "draft": "",
     }
     assert after_resolve["localSends"] == [{
         "recipients": ["Atlas"],
