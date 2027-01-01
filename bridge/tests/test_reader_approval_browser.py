@@ -172,6 +172,37 @@ def test_reader_startup_confirmation_chain(approval_browser):
          settled=lambda: 'Starting original task' in pane.capture())
 
 
+@pytest.mark.parametrize('changed', [False, True])
+def test_startup_confirmation_redraw_during_click(approval_browser, changed):
+    js,wait,client,pane,_ = approval_browser
+    pane.consent(TRUST)
+    wait("document.querySelectorAll('.reader-approval-choice:enabled')[1]?.title==='Yes, I trust this folder'")
+    x,y=js("""(()=>{
+        window.pressed=document.querySelectorAll('.reader-approval-choice')[1];
+        const box=pressed.getBoundingClientRect();
+        window.answers=0;const originalSend=send;
+        send=m=>{if(m.type==='approval-answer')answers++;return originalSend(m)};
+        window.originalHandle=handle;
+        handle=m=>{if(m.type==='approval')window.heldCheck=m;else originalHandle(m)};
+        return [box.x+box.width/2,box.y+box.height/2];
+    })()""")
+    client.call('Input.dispatchMouseEvent',type='mousePressed',x=x,y=y,button='left',clickCount=1)
+    # A blank line changes the terminal frame, but not the parsed question.
+    pane.consent('\n'+(TRUST.replace('/fixture/workspace','/fixture/other') if changed else TRUST))
+    wait("window.heldCheck?.state==='ready'")
+    assert js("heldCheck.token!==approvalTrace.at(-1).token") is changed
+    assert js("pressed.isConnected&&!pressed.disabled") is not changed
+    client.call('Input.dispatchMouseEvent',type='mouseReleased',x=x,y=y,button='left',clickCount=1)
+    js("handle=originalHandle;handle(heldCheck)")
+    assert js("answers") == (0 if changed else 1)
+    if changed:
+        wait("document.querySelector('.reader-approval-lead').textContent.includes('/fixture/other')")
+        assert not pane.keys.exists()
+    else:
+        wait("approvalTrace.some(m=>m.state==='sent')",settled=lambda:'Starting original task' in pane.capture())
+        assert b''.join(bytes(json.loads(line)) for line in pane.keys.read_text().splitlines())==b'\x1b[B\r'
+
+
 @pytest.mark.parametrize('approval_browser', ['unconfirmed'], indirect=True)
 def test_history_error_only_hidden_during_startup(approval_browser):
     js,wait,_,pane,_ = approval_browser
@@ -346,6 +377,41 @@ def test_desktop_codex_approval_uses_exact_pane_choices(approval_browser, text, 
     else:
         assert received.count(b'\r') == 1
     assert js("document.querySelectorAll('.reader-approval-choice').length") == 0
+
+
+@pytest.mark.parametrize('changed', [False, True])
+@pytest.mark.parametrize('reply_first', [False, True])
+def test_permission_redraw_during_click(approval_browser, changed, reply_first):
+    js,wait,client,pane,_=approval_browser
+    js("document.querySelector('.reader-approval-toggle').click()")
+    wait("!!document.querySelector('.reader-approval-choice.is-once:enabled')")
+    x,y=js("""(()=>{
+        window.pressed=document.querySelector('.reader-approval-choice.is-once');
+        const box=pressed.getBoundingClientRect();
+        window.answers=0;const originalSend=send;
+        send=m=>{if(m.type==='approval-answer')answers++;return originalSend(m)};
+        window.originalHandle=handle;
+        handle=m=>{if(m.type==='approval'&&m.state==='ready')window.heldCheck=m;else originalHandle(m)};
+        return [box.x+box.width/2,box.y+box.height/2];
+    })()""")
+    client.call('Input.dispatchMouseEvent',type='mousePressed',x=x,y=y,button='left',clickCount=1)
+    pane.change(MCP.replace('message_id: 9','message_id: 10') if changed else MCP)
+    wait("!!window.heldCheck")
+    assert js("heldCheck.token!==approvalTrace.at(-1).token") is changed
+    if reply_first:
+        js("handle=originalHandle;handle(heldCheck)")
+        assert js("pressed.isConnected&&!pressed.disabled") is not changed
+    client.call('Input.dispatchMouseEvent',type='mouseReleased',x=x,y=y,button='left',clickCount=1)
+    if not reply_first:
+        js("handle=originalHandle;handle(heldCheck)")
+    assert js("answers")== (0 if changed and reply_first else 1)
+    if changed:
+        if not reply_first:
+            wait("approvalTrace.some(m=>m.state==='refused'&&m.message.includes('already answered or changed'))")
+        assert not pane.keys.exists()
+    else:
+        wait("approvalTrace.some(m=>m.state==='sent')",settled=pane.result.exists)
+        assert json.loads(pane.result.read_text())==dict(selected=1,key='\r')
 
 
 def test_two_enters_allow_once_and_keep_focus(approval_browser):
