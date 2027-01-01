@@ -486,6 +486,37 @@ def steer_draft_matches(view, text):
     return '\n'.join(view.steer_wrap_rows) == text
 
 
+def rendered_steer(view, text):
+    """Check application-painted rows against one acknowledged single-line paste."""
+    if (view is None or view.editor not in ('claude', 'hermes') or not view.steer_editor
+            or not view.has_output_generation or not text or '\n' in text or '\r' in text):
+        return view
+    rows = view.steer_wrap_rows
+    if len(rows) < 2 or not all(rows):
+        return view
+    width = int(view.key_state.split(':')[8])
+    offset = 0
+    for i, row in enumerate(rows):
+        if not text.startswith(row, offset):
+            return view
+        offset += len(row)
+        if i == len(rows) - 1:
+            break
+        indent = 2 if view.editor == 'claude' else 0 if i else 4
+        free = width - indent - _row_width(row)
+        following = rows[i + 1]
+        if text.startswith(' ' + following, offset):
+            offset += 1
+            needed = 1 + _row_width(following.split(' ', 1)[0]) if view.editor == 'claude' else 1
+        else:
+            needed = _row_width(following[0])
+        if free < 0 or free > needed:
+            return view
+    if offset != len(text):
+        return view
+    return replace(view, steer_wrap_rows=(text,), steer_draft_visible=True)
+
+
 def verified_wrap(view, lines, joined, cursor):
     """Only tmux's joined capture can attest to a physical soft wrap."""
     rows = view.steer_wrap_rows

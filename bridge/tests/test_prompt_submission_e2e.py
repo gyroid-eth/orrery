@@ -145,6 +145,8 @@ def run_editor(harness, state, width, entered):
         before = ['', '']
         hint = ''
         if harness == 'claude':
+            if state == 'voice-stream' and not text:
+                before.append('❯ Earlier request')
             if selected:
                 before += [f'  ❯ {selected}  Fixture command']
                 if selected == '/log':
@@ -154,7 +156,7 @@ def run_editor(harness, state, width, entered):
             before += [border]
             prompt = '❯\xa0'
             after = [border, '  Fixture status | Opus | ctx: 22% used', '  ⏵⏵ auto mode on']
-            if busy:
+            if busy and not (state == 'voice-stream' and text):
                 after[-1] += ' · esc to interrupt'
         elif harness == 'codex':
             if busy:
@@ -221,6 +223,12 @@ def run_editor(harness, state, width, entered):
                 after = []
         else:
             draft = (prompt + text + hint).split('\n')
+            if state in ('voice-wrap', 'voice-mixed') and text:
+                import textwrap
+                if harness == 'claude':
+                    draft = textwrap.wrap(prompt + text, width, subsequent_indent='  ')
+                else:
+                    draft = [draft[0][i:i+width] for i in range(0, len(draft[0]), width)]
             if state == 'slow-paste':
                 draft = [draft[0], *('  ' + row for row in draft[1:])]
             column = len(draft[-1]) - len(hint)
@@ -315,7 +323,7 @@ def run_editor(harness, state, width, entered):
             busy = False
             show()
             continue
-        show(draft)
+        show(draft + ('!' if state == 'voice-mixed' else ''))
         if state in ('slash-candidate', 'slash-candidate-up', 'slash-candidate-tab-race') and draft == '/log':
             arrow = b'\x1b[A' if state == 'slash-candidate-up' else b'\x1b[B'
             assert b''.join(os.read(0, 1) for _ in range(3)) == arrow
@@ -549,6 +557,14 @@ async def test_voice_steer_recovery(monkeypatch, state):
     await check_routes(monkeypatch, 'dsh', state, 80)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('harness,state', [
+    ('claude', 'voice-stream'), ('claude', 'voice-wrap'), ('hermes', 'voice-wrap'),
+    ('claude', 'voice-mixed'), ('hermes', 'voice-mixed')])
+async def test_rendered_steer(monkeypatch, harness, state):
+    await check_routes(monkeypatch, harness, state, 80)
+
+
 async def check_routes(monkeypatch, harness, state, width, *, rejected=None, legacy=None, mobile=False,
                        notices=(), preparing=False, race=None, picker_without_generation=None, hermes_retry=None,
                        delayed_command=None, spinner_event=None, repaint_text=None, prompts=None):
@@ -635,10 +651,17 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             assert await send('確認してください。' * 2 + wire, 'steer') == ('refused', 'editor-not-ready')
                             assert (await get_view()).empty and not entered.exists()
                             return
+                        if state in ('voice-wrap', 'voice-mixed'):
+                            wire = 'Continue reading this sentence carefully. ' * 5 + (
+                                wire if harness == 'hermes' else 'Please reply.')
                         first = await send(wire, 'steer')
-                        if state == 'voice-tool':
+                        if state == 'voice-mixed':
+                            assert first[0] == 'unknown'
+                            assert (await get_view()).draft.endswith('!')
+                            assert not entered.exists()
+                        elif state in ('voice-tool', 'voice-stream', 'voice-wrap'):
                             assert first[0] == 'accepted'
-                            assert json.loads(entered.read_text()) == wire
+                            assert json.loads(entered.read_text()) == ('/steer ' if harness == 'hermes' else '') + wire
                         elif state == 'voice-edited':
                             assert first[0] == 'unknown'
                             assert (await send('Next')) == ('refused', 'editor-not-empty')
