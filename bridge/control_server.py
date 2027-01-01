@@ -2249,7 +2249,7 @@ class TmuxControlBridge:
                     continue
                 view = submission.frame(meta.lines[0], screen.lines, pane_id, **steer_options)
                 if steer and paste_acknowledged and not enter_attempted:
-                    view = submission.rendered_steer(view, text, screen.lines)
+                    view = submission.rendered_steer(view, text, screen.lines, voice=voice)
                     # Claude hides the interrupt hint while editing. Enter also
                     # submits normally if streaming ended during this paste.
                     if (view and view.steer_editor
@@ -2888,10 +2888,10 @@ class TmuxControlBridge:
                     if before.hermes:
                         text = '/steer ' + text
                     if voice and before.editor == 'dsh' and before.key_state:
-                        # dsh paints indented continuations, indistinguishable from
-                        # literal line breaks. Defer before pasting an unprovable draft.
+                        # The fifth row can hide the start of the paste. Allow
+                        # for the right edge and a wide glyph at each break.
                         column, width = map(int, before.key_state.split(':')[7:9])
-                        if '\n' in text or column + submission._row_width(text) >= width:
+                        if '\n' in text or submission._row_width(text) >= 4 * (width - column - 6):
                             return outcome('refused', 'editor-not-ready')
                     if not submission.steer_draft_fits(before, text):
                         if diagnostics is not None:

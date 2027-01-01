@@ -228,7 +228,11 @@ def run_editor(harness, state, width, entered):
                 after = []
         else:
             draft = (prompt + text + hint).split('\n')
-            if state in ('voice-wrap', 'voice-mixed', 'voice-footer') and text:
+            if state == 'voice-long' and text:
+                parts, column = wrap_notice('', text, width - len(prompt))
+                draft = [prompt + parts[0], *(' ' * len(prompt) + row for row in parts[1:])]
+                column += len(prompt)
+            elif state in ('voice-wrap', 'voice-mixed', 'voice-footer') and text:
                 import textwrap
                 if harness in ('claude', 'codex'):
                     draft = textwrap.wrap(prompt + text, width, subsequent_indent='  ')
@@ -236,7 +240,8 @@ def run_editor(harness, state, width, entered):
                     draft = [draft[0][i:i+width] for i in range(0, len(draft[0]), width)]
             if state == 'slow-paste':
                 draft = [draft[0], *('  ' + row for row in draft[1:])]
-            column = len(draft[-1]) - len(hint)
+            if state != 'voice-long' or not text:
+                column = len(draft[-1]) - len(hint)
             if state == 'links':
                 linked = f'\x1b]8;;{LINK}\x1b\\{LINK}\x1b]8;;\x1b\\'
                 draft = [row.replace(LINK, linked) for row in draft]
@@ -689,8 +694,11 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                                 claim=lambda: True, admission=lambda _: contextlib.nullcontext(proof))
                             return result, info.get('reason')
                         if state == 'voice-long':
-                            assert await send('確認してください。' * 2 + wire, 'steer') == ('refused', 'editor-not-ready')
+                            assert await send('確認してください。' * 20 + wire, 'steer') == ('refused', 'editor-not-ready')
                             assert (await get_view()).empty and not entered.exists()
+                            wire = '確認してください。' * 2 + wire
+                            assert (await send(wire, 'steer'))[0] == 'accepted'
+                            assert json.loads(entered.read_text()) == wire
                             return
                         if state in ('voice-wrap', 'voice-mixed', 'voice-footer'):
                             wire = 'Continue reading this sentence carefully. ' * 5 + (
