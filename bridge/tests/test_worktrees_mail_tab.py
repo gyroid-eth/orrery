@@ -1,0 +1,91 @@
+"""The desktop rail uses the existing Worktrees frame only while selected."""
+import pytest
+
+from test_cockpit_tour import tour_browser
+from test_goo_menu import wait
+
+
+@pytest.fixture
+def rail_page():
+    frame = b"""<!doctype html><title>Worktrees</title><script>
+      window.events=[];
+      window.pauseWorktrees=()=>window.pausedWhileVisible=!!frameElement.clientHeight;
+      addEventListener('message', e=>{
+        events.push(e.data.type);
+        if(e.data.type==='orrery-worktrees-roster')window.roster=e.data;
+      });
+      parent.postMessage({type:'orrery-worktrees-ready',version:2},location.origin);
+    </script>"""
+    return {'oc-first-flight-v1': '{"seen":true}'}, None, {
+        '/network/worktrees.html?embed=1&rail=1': ('text/html', frame),
+        '/telemetry/agents?scope=live': ('application/json',
+            b'{"worktrees_mail_v1":true,"agents":[]}')
+    }
+
+
+@pytest.mark.parametrize('tour_browser', ['rail_page'], indirect=True)
+def test_rail_lazy_pause_and_keyboard(tour_browser):
+    _, js = tour_browser
+    assert wait(js, "!railTabs.hidden")
+    assert js("railJobs.hidden && !railJobs.firstChild && mail.clientHeight>0")
+    js("""liveRosterAgents=[{running:true,open_stickers:{count:2}}];
+        document.dispatchEvent(new Event('oc:peer-preview-data'));
+        railMail.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))""")
+    assert wait(js, "railJobs.firstChild?.hidden===false")
+    assert js("""window.frameTab=railJobs.firstChild.contentWindow;
+        !railJobs.hidden && !mail.clientHeight && railWork.lastElementChild.textContent==='2'
+        && railWork.getAttribute('aria-selected')==='true'""")
+    js("document.querySelector('.mail-attention-badge').click()")
+    assert wait(js, "railJobs.hidden && frameTab.events.includes('net-pause')")
+    assert js("frameTab.pausedWhileVisible")
+    js("railWork.click()")
+    assert wait(js, "frameTab.events.includes('net-resume')")
+    js("OrreryMail.openFilterPanel()")
+    assert js("railJobs.hidden && mail.clientHeight>0")
+    js("railWork.click(); OrreryMail.toggleOrder()")
+    assert js("railJobs.hidden && localStorage.getItem('oc-mail-rail-worktrees')==='0'")
+    js("OrreryMail.worktreesAvailable(false)")
+    assert js("railTabs.hidden && !railJobs.firstChild && mail.clientHeight>0")
+
+
+@pytest.mark.parametrize('tour_browser', ['rail_page'], indirect=True)
+def test_arrivals_and_saved_tab(tour_browser):
+    _, js = tour_browser
+    assert wait(js, "!railTabs.hidden && performance.getEntriesByType('resource').some("
+                    "r=>r.name.includes('/telemetry/mail/recent'))")
+    assert js("railWork.lastElementChild.hidden")
+    js("""railWork.click();
+        const mailArrival=()=>document.dispatchEvent(new CustomEvent('oc:mail',
+          {detail:{messages:[{id:12,sender:'Fixture',subject:'First'}]}}));
+        mailArrival();mailArrival()""")
+    assert js("railMail.lastElementChild.textContent==='1' && !railJobs.hidden")
+    assert js("localStorage.getItem('oc-mail-rail-worktrees')==='1'")
+    js("railMail.click()")
+    assert js("railMail.lastElementChild.hidden && mail.innerText.includes('First')")
+    js("railWork.click();OrreryMail.worktreesAvailable(false)")
+    assert js("railTabs.hidden && railJobs.hidden && mail.clientHeight>0")
+    js("OrreryMail.worktreesAvailable(true)")
+    assert wait(js, "railJobs.firstChild?.hidden===false")
+
+
+@pytest.mark.parametrize('tour_browser', ['rail_page'], indirect=True)
+def test_only_current_roster_opens_reader_in_place(tour_browser):
+    _, js = tour_browser
+    assert wait(js, "!railTabs.hidden")
+    js("""liveRosterAgents=[{name:'Fixture',created:1,running:true,session_action_revision:'first'}];
+        railWork.click();window.child=railJobs.firstChild.contentWindow;void 0""")
+    assert wait(js, "child.roster?.agents[0]?.name==='Fixture'")
+    js("""window.jumps=[];
+        jumpToSessionTarget=(n,options)=>jumps.push([n,options.reader]);
+        const openJob=()=>dispatchEvent(new MessageEvent('message',{origin:location.origin,
+          source:child,data:{type:'orrery-jump',name:'Fixture',machine:'',generation:child.roster.generation}}));
+        liveRosterAgents[0].session_action_revision='next';openJob()""")
+    assert js("jumps.length===0")
+    js("document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}))")
+    assert wait(js, "child.roster.generation>1")
+    assert js("openJob();!railJobs.hidden && jumps") == [['Fixture', True]]
+
+
+def test_legacy_roster_has_no_rail(tour_browser):
+    _, js = tour_browser
+    assert js("railTabs.hidden && railJobs.hidden && !railJobs.firstChild && mail.clientHeight>0")

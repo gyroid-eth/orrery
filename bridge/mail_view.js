@@ -955,6 +955,7 @@ function renderFilterChoices(){
   filterEl.replaceChildren(...choices);
 }
 function setFilterOpen(open,restoreFocus=false){
+  if(open)selectRail(false);
   filterEl.hidden=!open;
   document.dispatchEvent(new CustomEvent('oc:mail-filter-open',{detail:{open}}));
   if(open){
@@ -979,6 +980,7 @@ attentionBadge.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto mail-atten
 attentionBadge.hidden=true;
 attentionBadge.innerHTML=OrreryIcons.markup('warning')+'<span class="mail-attention-count">0</span>';
 attentionBadge.addEventListener('click',()=>{
+  selectRail(false);
   attentionOnly=!attentionOnly;
   if(attentionOnly){activePair=null;activePairParties=null;activeFilter='';activePeerParty=null;}
   setFilterOpen(false);
@@ -990,6 +992,161 @@ const gooWrap=mailHead?.querySelector('.goo-wrap');
 if(mailHead)mailHead.insertBefore(attentionBadge,gooWrap||filterEl);
 const phoneMedia=matchMedia('(max-width:1000px)');
 const mailRail=mailEl.closest('.col.mail')||mailEl.parentElement;
+// Keep the existing Mail DOM (including its thread, filters and scroll position).
+const tabs=document.getElementById('railTabs'), jobs=document.getElementById('railJobs');
+const mailTab=document.getElementById('railMail'), workTab=document.getElementById('railWork');
+const tabKey='oc-mail-rail-worktrees';
+let supported=false, workSession=null, newMail=0, preferWork=false;
+try{preferWork=localStorage.getItem(tabKey)==='1';}catch{}
+
+function badge(tab,count){
+  const mark=tab.lastElementChild, value=count>99?'99+':String(count);
+  if(mark.textContent===value)return;
+  mark.textContent=value;
+  mark.hidden=!count;
+  mark.title=tab===mailTab?'New mail':'Your turn';
+}
+function updateTurns(){
+  if(!supported)return;
+  let count=0;
+  for(const a of liveRosterAgents)if(a.running)count+=a.open_stickers?.count||0;
+  for(const a of peerSnapshot()?.agents||[])if(a.isLocal===false&&a.running&&a.shareable!==false&&!a.synthetic)
+    count+=a.open_stickers?.count||0;
+  badge(workTab,count);
+}
+function arrived(count){
+  if(count&&workSelected())badge(mailTab,newMail+=count);
+}
+function workSelected(){return !!jobs&&!jobs.hidden;}
+function sizeWork(){
+  if(!workSession?.loaded)return;
+  const root=workSession.frame.contentDocument.documentElement;
+  root.style.setProperty('--rail-text',getComputedStyle(mailRail).getPropertyValue('--right-text-size')||'12px');
+}
+function railReady(frame){
+  const style=frame.contentDocument.createElement('style');
+  style.textContent=`
+    body.wt-page .nettool,.wh-header>h3,.wh-header>.wh-sep{display:none}
+    body.wt-page .wt-view{inset:0;padding:0 8px 8px}
+    .wt-view .wt-search-toggle{width:32px;height:32px;min-height:32px;border:none;background:none}
+    .wt-view .wt-search-toggle svg{width:16px;height:16px}
+    .wt-page .wt-small .wt-current{grid-template-rows:21px 19px;grid-template-columns:36px minmax(0,max-content) 1fr auto;padding:1px 0}
+    .wt-small .wt-current .wt-pick{min-height:20px;font-size:calc(var(--rail-text) + 1px)}
+    .wt-small .wt-current :is(.wt-reader,.wt-face){justify-self:center}
+    .wt-small .wt-current .wt-reader{width:36px;height:40px;min-height:40px}
+    .wt-small .wt-current .wt-state{min-height:18px}
+    .wt-small .wt-current :is(.wt-who,.wt-place,.wt-state){font-size:var(--rail-text)}
+    .wt-page .wt-small .wd-enabled .wh-header{grid-template-columns:0 0 minmax(0,max-content) minmax(0,1fr) auto;gap:0;min-height:34px}
+    .wh-filter-wrap{grid-column:3}
+    .wh-header>.wh-pill{grid-column:4;margin-left:5px}
+    .wt-small .wd-row{grid-template-columns:32px 36px minmax(0,1fr);min-height:40px}
+    .wt-small .wd-plot{transform:scaleX(.5);transform-origin:left}
+    .wt-small .wd-copy{display:flex;flex-direction:column-reverse}
+    .wt-small .wd-meta .wd-status{order:-2;margin:0;max-width:47%}
+    .wt-small .wd-meta .wd-status:empty{display:none}
+    .wt-small .wd-meta .wd-who{order:-1;min-width:0}
+    .wt-small .wd-faces .wt-reader{width:36px;height:40px}
+    .wt-small .wd-label,.wt-task strong{font-size:calc(var(--rail-text) + 1px);line-height:1.35}
+    .wt-small :is(.wd-meta,.wd-when,.wd-status,.wt-task){font-size:var(--rail-text)}
+    .wt-small .wd-date,.wt-small .wd-fold{min-height:22px}
+    .wt-small .wd-date{padding-left:32px}
+    .wt-small .wt-turn .wt-task{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:5px}
+    .wt-small .wt-turn .wt-task strong{grid-area:2/1/3/3}
+    .wt-small .wt-turn .wt-task span{font-size:var(--rail-text)}
+    .wt-view .wt-turn button{min-height:36px}
+    .wt-small .wt-turn{padding:2px 5px;gap:5px;min-height:40px;--wt-size:24px}
+    .wt-small .wt-turn small{font-size:var(--rail-text)}
+    .wt-small .wt-history .wd-card.wd-drawer{max-height:90dvh;padding:12px}
+  `;
+  frame.contentDocument.head.append(style);
+  sizeWork();
+}
+function dropWork(){
+  if(workSession)disconnectWorktrees(workSession);
+  workSession=null;
+}
+function syncWork(hide=false){
+  const visible=hide!==true&&workSelected()&&jobs.clientHeight>0&&!document.hidden;
+  if(!visible){
+    if(!workSession||workSession.paused)return;
+    if(!workSession.loaded||!workSession.ready)return dropWork();
+    workSession.paused=true;
+    // A hidden iframe already reports zero scrollTop when a posted pause arrives.
+    const child=workSession.frame.contentWindow;
+    child.pauseWorktrees?.();
+    // Order the pause after any resume still waiting in the message queue.
+    child.postMessage({type:'net-pause'},location.origin);
+  }else if(!workSession){
+    workSession=connectWorktrees({host:jobs,ready:railReady,
+      close:()=>{selectRail(false);mailTab.focus();},
+      fail:()=>{selectRail(false);dropWork();showToast('Worktrees unavailable',true);}});
+  }else if(workSession.paused){
+    workSession.paused=false;
+    workSession.frame.contentWindow.postMessage({type:'net-resume'},location.origin);
+    workSession.syncRoster();
+  }
+}
+function selectRail(work,remember=true){
+  if(work===workSelected()||work&&tabs.hidden)return;
+  if(work){
+    if(drawer)closeDrawer(false);
+    if(!filterEl.hidden)setFilterOpen(false);
+  }else{
+    syncWork(true);
+    badge(mailTab,newMail=0);
+  }
+  if(remember){
+    preferWork=work;
+    try{localStorage.setItem(tabKey,work?'1':'0');}catch{}
+  }
+  jobs.hidden=!work;
+  mailRail.classList.toggle('work-selected',work);
+  for(const tab of [mailTab,workTab]){
+    const selected=tab===(work?workTab:mailTab);
+    tab.setAttribute('aria-selected',String(selected));
+    tab.tabIndex=selected?0:-1;
+  }
+  paintGraph();
+  if(work)syncWork();
+}
+function refreshTabs(){
+  const enabled=supported&&!phoneMedia.matches&&!paneWindow;
+  if(!supported)dropWork();
+  if(enabled===!tabs.hidden)return;
+  tabs.hidden=!enabled;
+  if(enabled){
+    mailEl.setAttribute('role','tabpanel');
+    mailEl.setAttribute('aria-labelledby','railMail');
+    if(preferWork)selectRail(true,false);
+  }else{
+    selectRail(false,false);
+    mailEl.removeAttribute('role');
+    mailEl.removeAttribute('aria-labelledby');
+  }
+}
+function worktreesAvailable(value){
+  if(supported===value||!tabs)return;
+  supported=value;
+  updateTurns();
+  refreshTabs();
+}
+if(tabs){
+  mailTab.onclick=()=>selectRail(false);
+  workTab.onclick=()=>selectRail(true);
+  tabs.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    e.preventDefault();
+    const work=e.key==='End'||(e.key!=='Home'&&!workSelected());
+    selectRail(work);
+    (workSelected()?workTab:mailTab).focus();
+  };
+  phoneMedia.addEventListener('change',refreshTabs);
+  new ResizeObserver(syncWork).observe(jobs);
+  document.addEventListener('visibilitychange',syncWork);
+  document.addEventListener('oc:right-text-size',sizeWork);
+  for(const event of ['oc:agents','oc:peer-preview-data','oc:peer-preview-changed'])
+    document.addEventListener(event,updateTurns);
+}
 const phoneLauncher=document.createElement('button');
 phoneLauncher.type='button';
 phoneLauncher.className='mail-phone-launcher';
@@ -1230,7 +1387,7 @@ function refreshPeerAvatars(){
   }
 }
 function paintGraph(){
-  const route=selectedRoute();
+  const route=workSelected()?null:selectedRoute();
   const showGraph=manualGraphOpen&&!route;
   graph.toggleAttribute('hidden',!showGraph);
   document.dispatchEvent(new CustomEvent('oc:mail-state',{detail:{graphOpen:showGraph,route:Boolean(route)}}));
@@ -1543,6 +1700,7 @@ function ingest(list,{live=false}={}){
     if(live&&seeded&&!byId.has(next.key))fresh.add(next.key);
     mergeMessage(next);
   }
+  arrived(fresh.size);
   renderMail({animate:fresh.size>0,fresh});
   // The record follows a Mail within seconds: ask now for the Mail before it, and once more on a later roster tick.
   terminalCheckAt=Date.now()+10000;
@@ -1644,6 +1802,7 @@ function syncPeerMail(snapshot=null){
     return;
   }
   const localMachineChanged=lastPeerLocalMachine!==localMachine;
+  const notify=lastPeerSignature&&!localMachineChanged;
   lastPeerSignature=signature;
   lastPeerLocalMachine=localMachine;
   rebuildPeerParties(data);
@@ -1652,6 +1811,7 @@ function syncPeerMail(snapshot=null){
     const next=peerMessageFromRaw(raw);
     if(!next)continue;
     const prior=byId.get(next.key);
+    if(!prior&&notify)arrived(1);
     if(next.body_md===null&&prior&&samePeerMail(prior,next)){
       next.body_md=prior.body_md;
       next.bodyTruncated=prior.bodyTruncated;
@@ -2241,16 +2401,18 @@ document.addEventListener('oc:prefs-changed',event=>{
 });
 document.getElementById('conversationEnabled').addEventListener('change',()=>queueMicrotask(refreshMailPeople));
 document.addEventListener('oc:filter-agent',event=>{
+  if(event.detail?.openMail)selectRail(false);
   const party=event.detail?.party;
   if(party&&peerEnabled()&&openPeerMail(party))return;
   clearedAgent='';
   selectMailFilter(event.detail?.agent,{openMail:event.detail?.openMail===true});
 });
-document.addEventListener('oc:peer-open-mail',event=>{openPeerMail(event.detail?.party);});
+document.addEventListener('oc:peer-open-mail',event=>{selectRail(false);openPeerMail(event.detail?.party);});
 document.addEventListener('oc:peer-compose-mail',()=>{if(mailPhoneOpen())setMailPhone(false,{focus:false});});
 document.addEventListener('oc:peer-preview-changed',()=>syncPeerMail());
 document.addEventListener('oc:peer-preview-data',event=>syncPeerMail(event.detail?.snapshot||null));
 document.addEventListener('oc:filter-mail-pair',event=>{
+  selectRail(false);
   const {a,b,aParty,bParty,aKey,bKey}=event.detail||{};
   const resolvedAKey=text(aKey||peerPartyKeyOf(aParty));
   const resolvedBKey=text(bKey||peerPartyKeyOf(bParty));
@@ -2301,6 +2463,7 @@ document.addEventListener('oc:focus-agent',event=>{
   selectMailFilter(name,{requireExisting:true});
 });
 window.OrreryMail=Object.freeze({
+  worktreesAvailable,
   setTrigger(el){if(el)filterTrigger=el;},
   openFilterPanel(){if(filterEl.hidden)setFilterOpen(true);},
   closeFilterPanel(){if(!filterEl.hidden)setFilterOpen(false);},
@@ -2313,11 +2476,12 @@ window.OrreryMail=Object.freeze({
     attentionOnly,attentionCount:peerEnabled()?peerAttentionMessages(peerSnapshot()).length:0,
     peerParty:activePeerParty?{key:activePeerParty.key,name:activePeerParty.name}:null}),
 
-  toggleOrder(){setTimeline(!timeline,{persist:true});},
+  toggleOrder(){selectRail(false);setTimeline(!timeline,{persist:true});},
   graphOpen:()=>manualGraphOpen,
   routeOpen:()=>Boolean(selectedRoute())||Boolean(manualGraphOpen&&graph.hasAttribute('hidden')),
   toggleGraph,
 });
+if(typeof mailWorktreesSupported!=='undefined')worktreesAvailable(mailWorktreesSupported);
 paintGraph();
 ingest(OC.mailBacklog());
 syncPeerMail();

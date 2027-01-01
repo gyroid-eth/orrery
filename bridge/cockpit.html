@@ -2799,6 +2799,11 @@
       <div class="mail-graph-divider" id="mailGraphDivider" role="separator" tabindex="0" aria-orientation="horizontal"
            aria-controls="orrery" aria-label="Resize mini graph"
            title="Resize mini graph with Up or Down arrows or drag. Enter or double-click to reset."></div>
+      <div id="railTabs" role="tablist" aria-label="Mail and work" hidden>
+        <button type="button" role="tab" id="railMail" aria-controls="mail" aria-selected="true">Mail <span hidden></span></button>
+        <button type="button" role="tab" id="railWork" aria-controls="railJobs" aria-selected="false" tabindex="-1">Worktrees <span hidden></span></button>
+      </div>
+      <div id="railJobs" role="tabpanel" aria-labelledby="railWork" hidden></div>
       <div class="mail-selected-route" id="mailSelectedRoute" hidden></div>
       <div class="scroll" id="mail"></div>
       <!-- legend removed (2026-07-30 product decision): the design should be self-evident;
@@ -9443,6 +9448,7 @@ const bulkSelectedPeers=new Map();  // party key -> snapshot agent
 const BULK_ACTION_ARM_MS=3000;
 let rosterSelectMode=false,bulkActionArmed=null,bulkActionBusy=null,bulkActionArmTimer=null;
 let liveRosterAgents=[],finishedSelectAgents=[],finishedSelectRequest=null;
+let mailWorktreesSupported=false;
 let liveRetiredNames=new Set();
 /* A spawn is an action, and the dashboard's roster answer can be an empty or
    unobserved transition while it runs. Keep the last verified rows only for
@@ -12945,6 +12951,8 @@ async function pollAgents(){
     if(annotationEpoch!==rosterAnnotationEpoch||!Array.isArray(d?.agents))return false;
     // Older dashboards predate scope_mode and always use project scope.
     rosterMailScope=d.scope_mode??'project';
+    mailWorktreesSupported=d.worktrees_mail_v1===true;
+    window.OrreryMail?.worktreesAvailable?.(mailWorktreesSupported);
     lastAgentsRawText=rawText;lastAgentsStateSig=stateSig;
     document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:d.context_rotation||null}));
     liveRetiredNames=pruneRetiredPins(d);
@@ -18215,15 +18223,22 @@ function mountWorktrees(){
   // Keep the ordinary network's element and its tour hooks, never its document.
   detachNetworkDemo?.();detachNetworkDemo=null;
   planetariumFrame.removeAttribute('src');
+  worktreesSession=connectWorktrees();
+}
+
+function connectWorktrees(rail=null){
   const frame=document.createElement('iframe');
-  frame.id='networkFrame';frame.title='Graph · Worktrees';frame.hidden=true;
+  if(!rail)frame.id='networkFrame';
+  frame.title=rail?'Worktrees':'Graph · Worktrees';frame.hidden=true;
   const controller=new AbortController(),options={signal:controller.signal};
-  const session=worktreesSession={frame,controller,ready:false,loaded:false};
+  const session={frame,controller,ready:false,loaded:false,syncRoster};
   function current(){
-    return worktreesSession===session&&networkOverlay.classList.contains('on');
+    return rail?frame.isConnected&&!rail.host.hidden&&!session.paused:
+      worktreesSession===session&&networkOverlay.classList.contains('on');
   }
   function fail(){
     if(!current())return;
+    if(rail)return rail.fail();
     unmountWorktrees();
     networkOffline.hidden=false;
   }
@@ -18239,26 +18254,28 @@ function mountWorktrees(){
   function reveal(){
     if(!current()||!session.ready||!session.loaded)return;
     clearTimeout(session.timer);
-    postThemeAxesToTelemetry();
+    if(rail)rail.ready(frame);
+    else postThemeAxesToTelemetry();
     syncRoster();
     frame.hidden=false;
   }
   frame.addEventListener('load',()=>{
     if(!current())return;
-    if(session.loaded||!networkDocumentArrived())return fail();
+    if(session.loaded||!networkDocumentArrived(frame))return fail();
     session.loaded=true;
     reveal();
   },options);
   window.addEventListener('message',e=>{
     if(!current()||e.origin!==location.origin||e.source!==frame.contentWindow)return;
     const d=e.data;
-    if(d?.type==='orrery-network-close')return closeNetwork();
+    if(d?.type==='orrery-network-close')return rail?rail.close():closeNetwork();
     if(d?.type==='orrery-worktrees-ready'&&d.version===2){
       session.ready=true;
       return reveal();
     }
     if(!session.ready||!session.loaded)return;
     if(d?.type==='orrery-worktrees-orbit'){
+      if(rail)return rail.close();
       closeNetwork(false);
       window.OrreryRail.openFullGraph();
       return;
@@ -18271,24 +18288,26 @@ function mountWorktrees(){
     if(remote&&(remote.error||!remote.agentId))return;
     if(!remote&&!liveRosterAgents.some(a=>a.name===d.name&&a.running===true&&a.created&&
         typeof a.session_action_revision==='string'&&a.session_action_revision.trim()))return;
-    closeNetwork(false);
+    if(!rail)closeNetwork(false);
     const name=remote?remote.key:d.name;
-    document.dispatchEvent(new CustomEvent('oc:telemetry-return',{detail:{name}}));
+    if(!rail)document.dispatchEvent(new CustomEvent('oc:telemetry-return',{detail:{name}}));
     if(remote)openRemoteAgentTab(remote.agent,remote.machine);
-    else jumpToAgent(name);
+    else if(rail&&conversationView.enabled()&&!agentHasNoTerminal(name)){
+      selectAgent(name);
+      if(activeSession()===name)conversationView.open(name);
+      else jumpToSessionTarget(name,{reader:true});
+    }else jumpToAgent(name);
   },options);
   for(const event of ['oc:agents','oc:peer-preview-data','oc:peer-preview-changed'])
     document.addEventListener(event,syncRoster,options);
   session.timer=setTimeout(fail,8000);
-  frame.src='/network/worktrees.html?embed=1';
-  networkFrame=frame;
-  planetariumFrame.replaceWith(frame);
+  frame.src='/network/worktrees.html?embed=1'+(rail?'&rail=1':'');
+  if(rail)rail.host.append(frame);
+  else {networkFrame=frame;planetariumFrame.replaceWith(frame);}
   session.detach=OrreryDemo.attachFrame(frame);
+  return session;
 }
-function unmountWorktrees(){
-  const session=worktreesSession;
-  if(!session)return;
-  worktreesSession=null;
+function disconnectWorktrees(session){
   const frame=session.frame;
   try{frame.contentWindow?.disposeWorktrees?.();}catch(_){/* unload still releases the document */}
   session.detach?.();
@@ -18296,6 +18315,11 @@ function unmountWorktrees(){
   clearTimeout(session.timer);
   frame.remove();
   session.frame=null;
+}
+function unmountWorktrees(){
+  if(!worktreesSession)return;
+  disconnectWorktrees(worktreesSession);
+  worktreesSession=null;
   networkFrame=planetariumFrame;
   networkFrame.hidden=true;
   networkOffline.after(networkFrame);
@@ -18337,10 +18361,10 @@ networkClose.addEventListener('click',()=>closeNetwork());
 networkOverlay.addEventListener('mousedown',e=>{if(e.target===networkOverlay)closeNetwork();});
 /* The relay answers an unreachable dashboard with a JSON error, and a missing
    one with an error status: either is not the network. */
-function networkDocumentArrived(){
+function networkDocumentArrived(frame=networkFrame){
   try{
-    const status=networkFrame.contentWindow.performance.getEntriesByType('navigation')[0]?.responseStatus||0;
-    return networkFrame.contentDocument.contentType==='text/html'&&status<400;
+    const status=frame.contentWindow.performance.getEntriesByType('navigation')[0]?.responseStatus||0;
+    return frame.contentDocument.contentType==='text/html'&&status<400;
   }catch(_){return false;}
 }
 planetariumFrame.addEventListener('load',()=>{
