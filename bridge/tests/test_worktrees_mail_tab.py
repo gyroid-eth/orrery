@@ -18,6 +18,7 @@ def rail_page():
     </script>"""
     return {'oc-first-flight-v1': '{"seen":true}'}, None, {
         '/network/worktrees.html?embed=1&rail=1': ('text/html', frame),
+        '/network/worktrees.html?embed=1': ('text/html', frame),
         '/telemetry/agents?scope=live': ('application/json',
             b'{"worktrees_mail_v1":true,"agents":[]}')
     }
@@ -84,6 +85,61 @@ def test_only_current_roster_opens_reader_in_place(tour_browser):
     js("document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}))")
     assert wait(js, "child.roster.generation>1")
     assert js("openJob();!railJobs.hidden && jumps") == [['Fixture', True]]
+
+
+@pytest.mark.parametrize('tour_browser', ['rail_page'], indirect=True)
+def test_peer_reconnect_and_mail_filter(tour_browser):
+    _, js = tour_browser
+    assert wait(js, "!railTabs.hidden")
+    js("""window.OrreryPeerFixture={...OrreryPeerFixture,isEnabled:()=>true};
+        const snapshot=(...ids)=>document.dispatchEvent(new CustomEvent('oc:peer-preview-data',
+          {detail:{snapshot:{agents:[],messages:ids.map(id=>({id,sender:'Example',subject:'Update'}))}}}));
+        snapshot(10);
+        document.dispatchEvent(new CustomEvent('oc:filter-mail-pair',{detail:{a:'Example',b:'Fixture'}}))""")
+    assert js("OrreryMail.state().activePair")
+    js("railWork.click();snapshot();snapshot(10)")
+    assert js("railMail.lastElementChild.hidden")
+    js("snapshot(10,11);snapshot();snapshot(10,11)")
+    assert js("railMail.lastElementChild.textContent==='1'")
+    js("railMail.click()")
+    assert js("OrreryMail.state().activePair")
+
+
+@pytest.fixture
+def masked_rail(rail_page):
+    storage, prefs, responses = rail_page
+    storage['orrery.demo-mode.v1'] = '1'
+    responses['/telemetry/identity'] = ('application/json', b'{"users":["Fixture"]}')
+    return storage, prefs, responses
+
+
+@pytest.mark.parametrize('tour_browser', ['masked_rail'], indirect=True)
+def test_pause_masks_and_ignores_covered_frame(tour_browser):
+    _, js = tour_browser
+    assert wait(js, "!railTabs.hidden && document.documentElement.dataset.demo==='on'")
+    js("""liveRosterAgents=[{name:'Fixture',created:1,running:true,session_action_revision:'first'}];
+        railWork.click();window.railFrame=railJobs.firstChild;void 0""")
+    observed = "railFrame.contentDocument.__orreryDemoObserved"
+    assert wait(js, observed + " && railFrame.contentWindow.roster?.agents.length===1")
+    js("railMail.click()")
+    assert js("railFrame.hidden && !railFrame.__orreryDemoFrame && !" + observed)
+    js("railWork.click()")
+    assert js(observed + " && !railFrame.hidden")
+    js("openNetwork('worktrees')")
+    assert wait(js, "!!networkFrame.contentWindow.roster")
+    assert js("railFrame.hidden && !" + observed)
+    js("""window.jumps=[];
+        jumpToSessionTarget=jumpToAgent=n=>jumps.push(n);
+        const child=railFrame.contentWindow;
+        dispatchEvent(new MessageEvent('message',{origin:location.origin,source:child,
+          data:{type:'orrery-jump',name:'Fixture',machine:'',generation:child.roster.generation}}))""")
+    assert js("!jumps.length && networkOverlay.classList.contains('on')")
+    js("networkClose.click()")
+    assert js(observed + " && !railFrame.hidden")
+    js("OrreryRail.openFullGraph()")
+    assert js("railFrame.hidden && !" + observed)
+    js("OrreryRail.closePlanetarium()")
+    assert js(observed + " && !railFrame.hidden")
 
 
 def test_legacy_roster_has_no_rail(tour_browser):

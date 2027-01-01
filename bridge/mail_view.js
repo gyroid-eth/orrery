@@ -22,7 +22,7 @@ let activeFilter='',activePair=null,activePairParties=null,waitingOnly=false,fil
 let attentionOnly=false,activePeerParty=null,lastPeerSignature='',lastPeerLocalMachine='',lastPeerData=null;
 const confirmingPeers=new Set();
 const peerActionNotices=new Map();
-const peerMessages=new Map();
+const peerMessages=new Map(), seenPeerIds=new Set();
 const peerPartyByName=new Map();
 let peerAgentsCache=[];
 let drawer=null,drawerMotion=null,drawerMotionTimer=0,replyRequest=0;
@@ -1023,50 +1023,13 @@ function sizeWork(){
   const root=workSession.frame.contentDocument.documentElement;
   root.style.setProperty('--rail-text',getComputedStyle(mailRail).getPropertyValue('--right-text-size')||'12px');
 }
-function railReady(frame){
-  const style=frame.contentDocument.createElement('style');
-  style.textContent=`
-    body.wt-page .nettool,.wh-header>h3,.wh-header>.wh-sep{display:none}
-    body.wt-page .wt-view{inset:0;padding:0 8px 8px}
-    .wt-view .wt-search-toggle{width:32px;height:32px;min-height:32px;border:none;background:none}
-    .wt-view .wt-search-toggle svg{width:16px;height:16px}
-    .wt-page .wt-small .wt-current{grid-template-rows:21px 19px;grid-template-columns:36px minmax(0,max-content) 1fr auto;padding:1px 0}
-    .wt-small .wt-current .wt-pick{min-height:20px;font-size:calc(var(--rail-text) + 1px)}
-    .wt-small .wt-current :is(.wt-reader,.wt-face){justify-self:center}
-    .wt-small .wt-current .wt-reader{width:36px;height:40px;min-height:40px}
-    .wt-small .wt-current .wt-state{min-height:18px}
-    .wt-small .wt-current :is(.wt-who,.wt-place,.wt-state){font-size:var(--rail-text)}
-    .wt-page .wt-small .wd-enabled .wh-header{grid-template-columns:0 0 minmax(0,max-content) minmax(0,1fr) auto;gap:0;min-height:34px}
-    .wh-filter-wrap{grid-column:3}
-    .wh-header>.wh-pill{grid-column:4;margin-left:5px}
-    .wt-small .wd-row{grid-template-columns:32px 36px minmax(0,1fr);min-height:40px}
-    .wt-small .wd-plot{transform:scaleX(.5);transform-origin:left}
-    .wt-small .wd-copy{display:flex;flex-direction:column-reverse}
-    .wt-small .wd-meta .wd-status{order:-2;margin:0;max-width:47%}
-    .wt-small .wd-meta .wd-status:empty{display:none}
-    .wt-small .wd-meta .wd-who{order:-1;min-width:0}
-    .wt-small .wd-faces .wt-reader{width:36px;height:40px}
-    .wt-small .wd-label,.wt-task strong{font-size:calc(var(--rail-text) + 1px);line-height:1.35}
-    .wt-small :is(.wd-meta,.wd-when,.wd-status,.wt-task){font-size:var(--rail-text)}
-    .wt-small .wd-date,.wt-small .wd-fold{min-height:22px}
-    .wt-small .wd-date{padding-left:32px}
-    .wt-small .wt-turn .wt-task{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:5px}
-    .wt-small .wt-turn .wt-task strong{grid-area:2/1/3/3}
-    .wt-small .wt-turn .wt-task span{font-size:var(--rail-text)}
-    .wt-view .wt-turn button{min-height:36px}
-    .wt-small .wt-turn{padding:2px 5px;gap:5px;min-height:40px;--wt-size:24px}
-    .wt-small .wt-turn small{font-size:var(--rail-text)}
-    .wt-small .wt-history .wd-card.wd-drawer{max-height:90dvh;padding:12px}
-  `;
-  frame.contentDocument.head.append(style);
-  sizeWork();
-}
 function dropWork(){
   if(workSession)disconnectWorktrees(workSession);
   workSession=null;
 }
 function syncWork(hide=false){
-  const visible=hide!==true&&workSelected()&&jobs.clientHeight>0&&!document.hidden;
+  const visible=hide!==true&&workSelected()&&jobs.clientHeight>0&&!document.hidden&&
+    !document.querySelector('#networkOverlay.on,#planetariumOverlay.on');
   if(!visible){
     if(!workSession||workSession.paused)return;
     if(!workSession.loaded||!workSession.ready)return dropWork();
@@ -1076,11 +1039,16 @@ function syncWork(hide=false){
     child.pauseWorktrees?.();
     // Order the pause after any resume still waiting in the message queue.
     child.postMessage({type:'net-pause'},location.origin);
+    workSession.frame.hidden=true;
+    workSession.detach?.();
+    workSession.detach=null;
   }else if(!workSession){
-    workSession=connectWorktrees({host:jobs,ready:railReady,
+    workSession=connectWorktrees({host:jobs,ready:sizeWork,
       close:()=>{selectRail(false);mailTab.focus();},
       fail:()=>{selectRail(false);dropWork();showToast('Worktrees unavailable',true);}});
   }else if(workSession.paused){
+    workSession.detach=OrreryDemo.attachFrame(workSession.frame);
+    workSession.frame.hidden=false;
     workSession.paused=false;
     workSession.frame.contentWindow.postMessage({type:'net-resume'},location.origin);
     workSession.syncRoster();
@@ -1142,7 +1110,8 @@ if(tabs){
   };
   phoneMedia.addEventListener('change',refreshTabs);
   new ResizeObserver(syncWork).observe(jobs);
-  document.addEventListener('visibilitychange',syncWork);
+  for(const event of ['visibilitychange','oc:planetarium-opened','oc:planetarium-closed'])
+    document.addEventListener(event,syncWork);
   document.addEventListener('oc:right-text-size',sizeWork);
   for(const event of ['oc:agents','oc:peer-preview-data','oc:peer-preview-changed'])
     document.addEventListener(event,updateTurns);
@@ -1811,7 +1780,9 @@ function syncPeerMail(snapshot=null){
     const next=peerMessageFromRaw(raw);
     if(!next)continue;
     const prior=byId.get(next.key);
-    if(!prior&&notify)arrived(1);
+    // A disconnected peer can return old rows that are no longer in byId.
+    if(notify&&!seenPeerIds.has(next.key))arrived(1);
+    seenPeerIds.add(next.key);
     if(next.body_md===null&&prior&&samePeerMail(prior,next)){
       next.body_md=prior.body_md;
       next.bodyTruncated=prior.bodyTruncated;

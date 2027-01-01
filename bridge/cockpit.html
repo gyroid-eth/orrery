@@ -18336,6 +18336,7 @@ function openNetwork(mode){
   networkOffline.textContent=worktrees?'Worktrees is unavailable. Update ORRERY Telemetry, then close and reopen Graph.':
     'ORRERY Telemetry did not answer. Close '+title+' and open it again to retry.';
   networkOverlay.classList.add('on');networkOverlay.setAttribute('aria-hidden','false');
+  document.dispatchEvent(new CustomEvent('oc:planetarium-opened'));
   networkClose.focus({preventScroll:true});
   document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'telemetry'}}));
   if(worktrees)return mountWorktrees();
