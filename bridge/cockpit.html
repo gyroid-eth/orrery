@@ -6618,58 +6618,120 @@ function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
     term.loadAddon(new WebLinksAddon.WebLinksAddon(activateWebLink));
   }
   // Local paths in pane output: open HTML, or reveal the path in the file manager.
-  // Single-line matches only; a path wrapped across rows is not linked.
+  // Joins soft-wrapped terminal rows (`isWrapped`) into one logical line before scanning.
+  const MAX_WRAP_ROWS=8,MAX_WRAP_CHARS=4096;
+  function readLogicalLine(rowIdx){
+    const buf=term.buffer.active;
+    const get=i=>i<0||(typeof buf.length==='number'&&i>=buf.length)?null:buf.getLine(i)||null;
+    const center=get(rowIdx);
+    if(!center||typeof center.translateToString!=='function')return null;
+    let first=rowIdx,last=rowIdx,clippedBefore=false,clippedAfter=false;
+    while(first>0&&get(first)?.isWrapped){
+      const prev=get(first-1);
+      if(!prev||typeof prev.translateToString!=='function'||rowIdx-first>=MAX_WRAP_ROWS-1){clippedBefore=true;break;}
+      first--;
+    }
+    if(first===0&&get(0)?.isWrapped)clippedBefore=true;
+    while(last-first<MAX_WRAP_ROWS-1&&get(last+1)?.isWrapped){
+      if(typeof get(last+1).translateToString!=='function'){clippedAfter=true;break;}
+      last++;
+    }
+    if(get(last+1)?.isWrapped)clippedAfter=true;
+    let text='';const starts=[],ends=[];
+    for(let r=first;r<=last;r++){
+      const line=get(r),isLast=r===last&&!clippedAfter;
+      let rowText=line.translateToString(isLast);
+      if(isLast){
+        rowText=rowText.replace(/ +$/,'');
+      }else if(typeof line.getCell==='function'&&typeof buf.getNullCell==='function'&&typeof line.length==='number'){
+        // Strip only trailing empty cells (wide-char wrap padding), never a real space cell.
+        const cell=buf.getNullCell();let trimCells=0;
+        for(let c=line.length-1;c>=0;c--){
+          if(!line.getCell(c,cell)||cell.getChars()!=='')break;
+          if(cell.getWidth()!==0)trimCells++;
+        }
+        if(trimCells>0&&trimCells<=rowText.length)rowText=rowText.slice(0,rowText.length-trimCells);
+      }
+      if(text.length+rowText.length>MAX_WRAP_CHARS){
+        if(r>rowIdx){clippedAfter=true;break;}
+        clippedBefore=true;text='';starts.length=0;ends.length=0;first=r;
+      }
+      text+=rowText;const y1=r+1;
+      if(typeof line.getCell==='function'&&typeof buf.getNullCell==='function'&&/[^\x00-\x7f]/.test(rowText)){
+        const cell=buf.getNullCell();let col=0,idx=0;
+        while(idx<rowText.length&&line.getCell(col,cell)){
+          const chars=cell.getChars(),w=cell.getWidth()||1,step=chars?chars.length:1;
+          const a={x:col+1,y:y1},b={x:col+w,y:y1};
+          for(let k=0;k<step&&idx<rowText.length;k++,idx++){starts.push(a);ends.push(b);}
+          col+=w;
+        }
+        while(idx<rowText.length){const p={x:col+1,y:y1};starts.push(p);ends.push(p);col++;idx++;}
+      }else{
+        for(let i=0;i<rowText.length;i++){const p={x:i+1,y:y1};starts.push(p);ends.push(p);}
+      }
+    }
+    return {first,last,text,starts,ends,clippedBefore,clippedAfter};
+  }
   function providePathLinks(y,cb,relativeOnly){
-    const line=term.buffer.active.getLine(y-1);if(!line)return cb(undefined);
-    const text=line.translateToString(true);const links=[];
-    // Deduplicate within this scan; the pane's cwd can change before the next scan.
-    const relativeProbes=new Map();
+    const logical=readLogicalLine(y-1);if(!logical)return cb(undefined);
+    const text=logical.text,links=[],relativeProbes=new Map();
     const re=/(["'`(<])([^/\s"'`()\[\]<>=:](?:[^/"'`()\[\]<>=:]*[^/\s"'`()\[\]<>=:])?\/[^/\s"'`()\[\]<>][^\s"'`()\[\]<>]*)|(^|[\s"'`(\[<=])((?:~|\/)[^\s"'`()\[\]<>]+|[^/\s"'`()\[\]<>=:]+\/[^/\s"'`()\[\]<>][^\s"'`()\[\]<>]*)/g;
     let m,wrappedEnd=0;
     const urls=[...text.matchAll(/[a-z][a-z\d+.-]*:\/\/[^\s"'`()<>]+/gi)];
-    // xterm measures ranges in cells, including text before the link.
-    const columns=[];
-    if(/[^\x00-\x7f]/.test(text)){
-      const cell=term.buffer.active.getNullCell();
-      for(let col=0,index=0;index<=text.length;){
-        columns[index]=col;if(index===text.length||!line.getCell(col,cell))break;
-        index+=cell.getChars().length||1;col+=cell.getWidth()||1;
-      }
-    }
+    const slice=(a,b)=>a>=0&&b>a&&b<=text.length&&logical.starts[a]&&logical.ends[b-1]?{start:logical.starts[a],end:logical.ends[b-1]}:null;
+    const covers=link=>Boolean(link&&link.range.start.y<=y&&link.range.end.y>=y);
     // `open` is the path used on click. When the probe resolved the text
     // (a shortened "…" path, or a real name with a "…" in it), that path is
     // bound when the link is made and opened as it is — even when it is
     // spelled like the text — so a later click never re-reads its "…".
-    const mk=(start,p,open=p,literal=false)=>({range:{start:{x:(columns[start]??start)+1,y},end:{x:columns[start+p.length]??start+p.length,y}},text:p,
+    const mkRange=(range,p,open=p,literal=false)=>({range,text:p,
       activate:(event)=>{event.preventDefault();revealLocalPath(open,{literal});},
       decorations:{pointerCursor:true,underline:true}});
+    const mk=(start,p,open=p,literal=false)=>{const r=slice(start,start+p.length);return r?mkRange(r,p,open,literal):null;};
     while((m=re.exec(text))){
       const before=m[1]??m[3],token=m[2]??m[4],start=m.index+before.length;
       if(urls.some(url=>start>=url.index&&start<url.index+url[0].length))continue;
       if(start<wrappedEnd)continue;
-      const relative=!/^[~/]/.test(token);
-      const quoted=/^["'`<]$/.test(before);
-      if(!relative&&quoted)wrappedEnd=relativePathEnd(text,start,before);
+      const relative=!/^[~/]/.test(token),absQuoted=/^["'`<]$/.test(before);
+      if(!relative&&absQuoted)wrappedEnd=relativePathEnd(text,start,before);
+      if(start===0&&logical.clippedBefore)continue;
+      const p=token.replace(/[.,;:!?]+$/,''),rest=text.slice(start).split(/["'`<>]/)[0];
+      if(!relative&&relativeOnly){
+        // For an unquoted soft-wrapped absolute path with spaces, Provider 1 only
+        // linked up to the first space; cover the remaining cells once probed.
+        if(logical.last>logical.first&&!absQuoted&&/[\s\u3000]/.test(rest)
+            &&p.length>=2&&(p.indexOf('/',1)>0||/\.[A-Za-z0-9]+$/.test(p))){
+          const pRange=slice(start,start+p.length);
+          if(pRange&&pRange.end.y<=y){
+            links.push(probeLocalPath(rest).then(found=>{
+              if(!found?.resolved||found.path.length<=p.length)return null;
+              const r=slice(pRange.end.y===y?start+p.length:start,start+found.path.length);
+              const link=r?mkRange(r,found.path,found.resolved,true):null;
+              return covers(link)?link:null;
+            }));
+          }
+        }
+        continue;
+      }
       if(relative!==relativeOnly)continue;
-      let p=token.replace(/[.,;:!?]+$/,'');
       // Skip bare one-segment tokens such as Claude Code's /compact, /log or the
       // statusline's /rc: a real path has a second separator or an extension.
       if(!relative&&(p.length<2||!(p.indexOf('/',1)>0||/\.[A-Za-z0-9]+$/.test(p))))continue;
-      // Unquoted paths with spaces ("…/21_Coding Projects/orrery") end where the
-      // filesystem says they end: ask the backend for the longest existing prefix
-      // of the rest of the row. Rows without a further space need no probe.
-      const rest=text.slice(start).split(/["'`<>]/)[0];
       if(relative){
         const end=relativePathEnd(text,start,before);
-        if(end<0||start===0&&line.isWrapped||end===text.length&&term.buffer.active.getLine(y)?.isWrapped)continue;
-        const quoted=/^["'`(<]$/.test(before);
-        const candidate=quoted?text.slice(start,end):rest.slice(0,end-start);
+        if(end<0||(end===text.length&&logical.clippedAfter))continue;
+        const quoted=/^["'`(<]$/.test(before),candidate=quoted?text.slice(start,end):rest.slice(0,end-start);
         if(quoted)wrappedEnd=end;
-        links.push(probeLocalPath(candidate,{session,paneId:meta.paneId},relativeProbes).then(found=>
-          found?.resolved&&(!quoted||found.path===candidate)?mk(start,found.path,found.resolved,true):null));
+        links.push(probeLocalPath(candidate,{session,paneId:meta.paneId},relativeProbes).then(found=>{
+          const link=found?.resolved&&(!quoted||found.path===candidate)?mk(start,found.path,found.resolved,true):null;
+          return covers(link)?link:null;
+        }));
         continue;
       }
-      const link=mk(start,quoted&&wrappedEnd>=0?rest:p);
+      const shown=absQuoted&&wrappedEnd>=0?rest:p;
+      if(start+shown.length===text.length&&logical.clippedAfter)continue;
+      const link=mk(start,shown);
+      if(!covers(link))continue;
       if(/[\s\u3000]|[^\x00-\x7f]/.test(rest)){
         // xterm snapshots the hovered link at mousedown. Publish the link
         // immediately and let activation await the same hover probe.
@@ -6684,11 +6746,10 @@ function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
     }
     if(!links.length)return cb(undefined);
     const finish=results=>{
+      const rowStart=l=>l.range.start.y<y?1:l.range.start.x,rowEnd=l=>l.range.end.y>y?Infinity:l.range.end.x;
+      const valid=results.filter(covers).sort((a,b)=>rowStart(a)-rowStart(b));
       let end=0;
-      const disjoint=results.filter(link=>{
-        if(!link||link.range.start.x<=end)return false;
-        end=link.range.end.x;return true;
-      });
+      const disjoint=valid.filter(link=>{const s=rowStart(link);if(s<=end)return false;end=rowEnd(link);return true;});
       cb(disjoint.length?disjoint:undefined);
     };
     if(relativeOnly)Promise.all(links).then(finish,()=>cb(undefined));

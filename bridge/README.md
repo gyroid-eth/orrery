@@ -489,9 +489,15 @@ Pane output is scanned by two xterm link providers (2026-09-05):
   link keeps its verified absolute destination. Quotes, angle brackets, or
   parentheses can enclose paths with spaces.
 
-Limits: paths wrapping across rows and bare relative filenames are outside
-the scan. Relative paths must exist at the time of the probe. Print absolute
-paths in historical output or when a command runs in a different directory.
+- **Wrapped paths**: paths soft-wrapped by the terminal across rows (including
+  narrow panes, relative paths, spaces, and non-ASCII text) are joined into one
+  logical line before scanning, preserving real spaces at the wrap edge while
+  omitting empty wide-character wrap padding.
+
+Limits: bare relative filenames and CLI-inserted hard line breaks are outside
+the scan, and soft-wrapped paths are bounded in row count. Relative paths must
+exist at the time of the probe. Print absolute paths in historical output or
+when a command runs in a different directory.
 
 ## Unified Backend
 
