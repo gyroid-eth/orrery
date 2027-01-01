@@ -30,6 +30,62 @@ def commit(root, message):
     return lifecycle.installed_commit(root)
 
 
+def test_partial_write(monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    monkeypatch.setattr(backend, "BODY_IDLE_SECONDS", .2, raising=False)
+
+    async def run():
+        started, received, finish = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def write(request):
+            started.set()
+            assert len(await request.read()) == 6 * 65536
+            received.set()
+            await finish.wait()
+            return web.Response()
+
+        app = web.Application(middlewares=[backend.track_backend_writes])
+        app[backend.BACKEND_ACTIVITY_KEY] = backend.BackendActivity()
+        app.router.add_post("/write", write)
+        app.router.add_post(backend.BACKEND_RESTART_ROUTE, backend.backend_restart_guard)
+        async with TestClient(TestServer(app)) as client:
+            async def drain():
+                response = await client.post(backend.BACKEND_RESTART_ROUTE,
+                    json={"action": "drain", "boot": backend.BACKEND_BOOT_ID})
+                return await response.json()
+
+            async def upload():
+                for _ in range(6):
+                    yield bytes(65536)
+                    await asyncio.sleep(.08)
+
+            pending = asyncio.create_task(client.post("/write", data=upload()))
+            await asyncio.sleep(.32)
+            assert (await drain())["state"] == "busy"
+            await asyncio.wait_for(received.wait(), 2)
+            await asyncio.sleep(.5)
+            assert (await drain())["state"] == "busy"
+            finish.set()
+            assert (await pending).status == 200
+            started.clear()
+            reader, writer = await asyncio.open_connection(client.host, client.port)
+            try:
+                writer.write(b"POST /write?q=1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\n{")
+                await asyncio.wait_for(started.wait(), 2)
+                busy = await drain()
+                assert busy["state"] == "busy"
+                await asyncio.sleep(.6)
+                assert (await drain())["state"] == "drained"
+                assert busy["operations"] == ["/write"]
+                assert b"408" in await asyncio.wait_for(reader.readline(), 2)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+    asyncio.run(run())
+
+
 def test_guard_blocks_restart_until_grouped_operation_and_http_write_finish():
     async def run():
         started, finish = asyncio.Event(), asyncio.Event()
