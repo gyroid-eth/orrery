@@ -4,6 +4,14 @@ import importlib.util
 from pathlib import Path
 import sys
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def isolated_runtime(monkeypatch, tmp_path):
+    """Keep draft recovery and other runtime writes out of the caller's session."""
+    monkeypatch.setenv("AGENTSTACK_RUNTIME_DIR", str(tmp_path))
+
 # The browser tests share tools/browser_startup.chrome_command.
 _REPO = str(Path(__file__).resolve().parents[2])
 if _REPO not in sys.path:
