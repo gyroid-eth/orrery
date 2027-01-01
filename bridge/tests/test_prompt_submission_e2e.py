@@ -130,7 +130,7 @@ def run_editor(harness, state, width, entered):
 
     tty.setraw(0)
     border = '─' * width
-    busy = state in BUSY_STATES
+    busy = state in BUSY_STATES or state.startswith('voice-')
     agy_candidates = (('/log', '/logout', '/changelog') if state == 'slash-candidate-up'
                       else ('/logout', '/log', '/changelog'))
     queued = []
@@ -164,6 +164,10 @@ def run_editor(harness, state, width, entered):
             prompt = '› '
             after = ['', '  gpt-fixture default · Context 100% left']
         elif harness == 'dsh':
+            if state == 'voice-scroll' and busy and not text:
+                before[0] = '❯ Earlier prompt'
+            if state == 'voice-tool':
+                before[:2] = ['❯ Earlier prompt', 'Tool complete' if text else 'Running tool']
             if selected:
                 before += ['╭─ commands · 1 item ─╮', f'│ ❯ {selected[1:]}  Fixture │', '╰' + '─' * 22 + '╯']
             before += [border]
@@ -303,6 +307,14 @@ def run_editor(harness, state, width, entered):
             # readable. Hold back its redraw and consume an early Enter.
             if select.select([0], [], [], .15)[0]:
                 assert os.read(0, 1) == b'\r'
+        if busy and state in ('voice-ended', 'voice-scroll', 'voice-edited'):
+            busy = state == 'voice-scroll'
+            show(draft + ('!' if state == 'voice-edited' else ''))
+            for _ in draft:
+                assert read_input() == b'\x7f'
+            busy = False
+            show()
+            continue
         show(draft)
         if state in ('slash-candidate', 'slash-candidate-up', 'slash-candidate-tab-race') and draft == '/log':
             arrow = b'\x1b[A' if state == 'slash-candidate-up' else b'\x1b[B'
@@ -531,6 +543,12 @@ class FixturePaneResolver:
         yield proof
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('state', ['voice-ended', 'voice-scroll', 'voice-edited', 'voice-tool', 'voice-long'])
+async def test_voice_steer_recovery(monkeypatch, state):
+    await check_routes(monkeypatch, 'dsh', state, 80)
+
+
 async def check_routes(monkeypatch, harness, state, width, *, rejected=None, legacy=None, mobile=False,
                        notices=(), preparing=False, race=None, picker_without_generation=None, hermes_retry=None,
                        delayed_command=None, spinner_event=None, repaint_text=None, prompts=None):
@@ -602,6 +620,36 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
 
                     view = await asyncio.wait_for(wait_for_editor(), timeout=5)
                     generation = view.key_state.partition(':')[0] if view.key_state else ''
+                    if state.startswith('voice-'):
+                        bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
+                        monkeypatch.setattr(submission, 'steer_process', lambda view: (123, 'fixture'))
+                        wire = 'First [Voice 1234abcd · Reply briefly in spoken language.]'
+                        async def send(text, mode=None):
+                            info = {}
+                            proof = dict(session='Fixture', pane_id=pane, incarnation=bridge._incarnation)
+                            result = await bridge.send_confirmed_input(
+                                pane, text, mode=mode, diagnostics=info, valid=lambda: True,
+                                claim=lambda: True, admission=lambda _: contextlib.nullcontext(proof))
+                            return result, info.get('reason')
+                        if state == 'voice-long':
+                            assert await send('確認してください。' * 2 + wire, 'steer') == ('refused', 'editor-not-ready')
+                            assert (await get_view()).empty and not entered.exists()
+                            return
+                        first = await send(wire, 'steer')
+                        if state == 'voice-tool':
+                            assert first[0] == 'accepted'
+                            assert json.loads(entered.read_text()) == wire
+                        elif state == 'voice-edited':
+                            assert first[0] == 'unknown'
+                            assert (await send('Next')) == ('refused', 'editor-not-empty')
+                            assert (await get_view()).draft == wire + '!'
+                            assert not entered.exists()
+                        else:
+                            assert first == ('refused', 'steer-state-changed')
+                            assert (await send(wire))[0] == 'accepted'
+                            assert (await send('Next'))[0] == 'accepted'
+                            assert list(map(json.loads, entered.read_text().splitlines())) == [wire, 'Next']
+                        return
                     if delayed_command:
                         bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
                         fd = bridge.master_fd

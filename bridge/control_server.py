@@ -2078,6 +2078,8 @@ class TmuxControlBridge:
             return outcome('refused', 'invalid-pane')
         strict_mobile = bool(getattr(mobile_admission, 'strict_reverify', False))
         steer = mode == 'steer'
+        voice = (steer and mobile_admission is not None and isinstance(text, str)
+                 and re.search(r' \[Voice [0-9a-f]{8} · Reply briefly in spoken language\.[^\]\n]*\]\Z', text) is not None)
         native = mode in submission.QUEUE_MODES
         if mode is not None and (not (steer or native) or not submission.composed_steer_text(text)):
             return outcome('refused', 'invalid-steer-input')
@@ -2326,6 +2328,16 @@ class TmuxControlBridge:
                 return outcome('refused', reason)
             if steer_key_started:
                 return outcome('unknown', reason)
+            # The Reader gives every utterance a fresh nonce. Only within this
+            # acknowledged paste, before any submit key, can that exact wire
+            # text identify our draft across a turn change. Never use it to send.
+            def can_clear(frame):
+                if same_turn(frame):
+                    return True
+                return (voice and not enter_attempted and reason == 'steer-state-changed' and frame is not None
+                        and frame.foreground_command == before.foreground_command
+                        and submission.steer_draft_matches(frame, text))
+
             # A refusal after paste is definitive only if the editor is empty.
             # Give a local submission whose time ran out a brief cleanup window
             # while retaining the pane lock. Mobile keeps its admission deadline.
@@ -2336,7 +2348,7 @@ class TmuxControlBridge:
                 while time.monotonic() < deadline:
                     async with authorized():
                         view, generation = await capture_steer_effect()
-                        if (not same_turn(view) or generation[1] != layout or view.identity != before.identity
+                        if (not can_clear(view) or generation[1] != layout or view.identity != before.identity
                                 or view.editor != before.editor
                                 or not view.steer_editor or view.waiting or view.selected or view.redrawing
                                 or view.scrolled or view.draft_continues or view.dsh_clipped or view.paste_chars is not None
@@ -2353,7 +2365,7 @@ class TmuxControlBridge:
                             self._read_ready()
                             check_stream()
                             revision = self._approval_generation(pane_id)
-                            if (not same_turn(view) or current_process != process or revision[1] != generation[1]
+                            if (not can_clear(view) or current_process != process or revision[1] != generation[1]
                                     or self._buffer or self._discard_block_line or self._current_block is not None):
                                 raise KeyNotSent('steer-draft-changed-before-clear')
                             if revision != generation:
@@ -2862,6 +2874,12 @@ class TmuxControlBridge:
                         return outcome('refused', 'steer-unavailable')
                     if before.hermes:
                         text = '/steer ' + text
+                    if voice and before.editor == 'dsh' and before.key_state:
+                        # dsh paints indented continuations, indistinguishable from
+                        # literal line breaks. Defer before pasting an unprovable draft.
+                        column, width = map(int, before.key_state.split(':')[7:9])
+                        if '\n' in text or column + submission._row_width(text) >= width:
+                            return outcome('refused', 'editor-not-ready')
                     if not submission.steer_draft_fits(before, text):
                         if diagnostics is not None:
                             diagnostics['detail'] = 'draft-hidden'
