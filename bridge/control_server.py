@@ -2531,8 +2531,11 @@ class TmuxControlBridge:
             return current
 
         def streaming_prompt(view, lines):
-            return (normal_prompt and one_line and not view.selected and not view.scrolled
-                    and submission.AGY_SPINNER_NORMALIZED in lines)
+            if not one_line or view.selected or view.scrolled or submission.AGY_SPINNER_NORMALIZED not in lines:
+                return False
+            if mode == 'queue' and view.editor == 'agy' and view.native_queue_ready:
+                return submission.steer_draft_matches(submission.rendered_steer(view, text, lines), text)
+            return normal_prompt
 
         def redraw_may_retry(view):
             # No key went out, and plain text opens no picker: the next loop
@@ -2596,8 +2599,9 @@ class TmuxControlBridge:
                 return view, result
             # Only unsent keys can retry: no bytes written locally, or tmux
             # explicitly ran its refusal branch. Never retry an uncertain ACK.
-            retries = 4 if repeated_redraws(view, lines) else 1
-            while retries or streaming_output and time.monotonic() < deadline - 1:
+            queued_stream = mode == 'queue' and streaming_prompt(view, lines)
+            retries = 4 if queued_stream or repeated_redraws(view, lines) else 1
+            while retries or (not queued_stream and streaming_output and time.monotonic() < deadline - 1):
                 if result is not None:
                     if not result.ok or result.overflow or result.lines != [submission.KEY_REFUSED]:
                         break

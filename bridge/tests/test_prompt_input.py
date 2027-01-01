@@ -833,7 +833,8 @@ async def test_a_slow_antigravity_has_time_to_show_the_paste_and_take_enter(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('representation,change', [
-    ('literal', None), ('collapsed', None), ('wrapped', None),
+    ('literal', None), ('collapsed', None), ('wrapped', None), ('queue-stream', None),
+    ('queue-stream', 'continued'), ('queue-stream', 'edited'), ('queue-stream', 'question'),
     ('collapsed', 'draft'), ('wrapped', 'trailing-space'),
     ('collapsed', 'pane'), ('collapsed', 'generation'), ('collapsed', 'approval'),
     ('collapsed', 'draft-spinner'), ('collapsed', 'clipped-draft-spinner'),
@@ -849,9 +850,11 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
     monkeypatch.setattr(submission, 'POLL', .001)
     monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', .003)
 
-    text = 'Message reference' if representation == 'literal' else 'Message reference\n> Follow-up'
+    streaming = representation == 'queue-stream'
+    text = 'Message reference' if representation == 'literal' or streaming else 'Message reference\n> Follow-up'
     draft_rows = {
         'literal': ['> ' + text],
+        'queue-stream': ['> ' + text],
         'collapsed': ['> [Pasted text #1 +2 lines]'],
         'wrapped': ['> Message', '  reference', '> Follow-up'],
     }[representation]
@@ -873,6 +876,10 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
 
     empty = snapshot(['> '])
     draft = snapshot(draft_rows, clipped=clipped_rows)
+    if streaming:
+        for frame in (empty, draft):
+            frame['lines'].insert(0, '  Starting')
+            frame['meta'][0] = '3'
     if change == 'approval':
         from question_screen import AGY_APPROVAL_CONTROLS
         draft['lines'].append(AGY_APPROVAL_CONTROLS)
@@ -889,6 +896,8 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
         rows = []
         if args[0] == 'display-message':
             metadata = native_meta(stage, generation=generation)
+            if streaming:
+                metadata += '\t'
             if change == 'pane' and attempts:
                 fields = metadata.split('\t')
                 fields[3] = '201'
@@ -907,10 +916,17 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
         elif args[0] == 'if-shell':
             assert fixture_key(args) == 'C-m'
             attempts.append(args[4])
-            if len(attempts) == 1:
+            if change == 'continued' or len(attempts) == 1:
                 generation = '' if change == 'generation' else '11'
                 bridge._approval_revisions['%1'] = 1
-                if draft_spinner_changed:
+                if streaming:
+                    draft['lines'][0] = '  More output'
+                    if change == 'edited':
+                        draft['lines'][3] = '> Other input'
+                    if change == 'question':
+                        from question_screen import AGY_APPROVAL_CONTROLS
+                        draft['lines'].append(AGY_APPROVAL_CONTROLS)
+                elif draft_spinner_changed:
                     draft['lines'][3 - clipped_rows] = '⠄ Working…'
                 else:
                     draft['lines'][0] = '⠂ Working…'
@@ -930,9 +946,9 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
 
     monkeypatch.setattr(bridge, '_write_master', write)
     diagnostics = {}
-    result = await bridge.submit_prompt('%1', text, diagnostics=diagnostics)
+    result = await bridge.submit_prompt('%1', text, mode='queue' if streaming else None, diagnostics=diagnostics)
     assert paste_count == 1
-    assert len(attempts) == (1 if change else 2)
+    assert len(attempts) == (5 if change == 'continued' else 1 if change else 2)
     assert ',10:' in attempts[0]
     if change:
         assert result == 'unknown' and diagnostics == {'reason': 'screen-changed-before-key'}
