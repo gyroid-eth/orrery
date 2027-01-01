@@ -149,7 +149,7 @@ const resetSession=()=>frames.push('reset'),createPane=()=>frames.push('add'),up
 let rosterMailScope=null;
 (async()=>{
   const d={};
-  const scope=()=>{ """ + part("rosterMailScope=d.scope_mode", "lastAgentsRawText=rawText;") + r""" };
+  const scope=()=>{ """ + part("rosterMailScope=d.scope_mode", "mailWorktreesSupported=d.") + r""" };
   assert.equal((await sendStickerReply({session:a.name})).status,'unavailable');
   for(const mode of ['project',undefined]){
     d.scope_mode=mode;scope();

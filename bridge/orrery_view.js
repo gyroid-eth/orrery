@@ -5461,6 +5461,7 @@ function openGraphDialog(title,useMini=false){
   if(useMini)planetSvg.after(miniViewport);
   planetarium.classList.add('on');
   planetarium.setAttribute('aria-hidden','false');
+  document.dispatchEvent(new CustomEvent('oc:planetarium-opened'));
   if(useMini)renderMini({recenter:true});
   else renderPlanetarium();
   close.focus();

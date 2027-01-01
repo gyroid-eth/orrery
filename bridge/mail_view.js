@@ -22,7 +22,7 @@ let activeFilter='',activePair=null,activePairParties=null,waitingOnly=false,fil
 let attentionOnly=false,activePeerParty=null,lastPeerSignature='',lastPeerLocalMachine='',lastPeerData=null;
 const confirmingPeers=new Set();
 const peerActionNotices=new Map();
-const peerMessages=new Map();
+const peerMessages=new Map(), seenPeerIds=new Set();
 const peerPartyByName=new Map();
 let peerAgentsCache=[];
 let drawer=null,drawerMotion=null,drawerMotionTimer=0,replyRequest=0;
@@ -955,6 +955,7 @@ function renderFilterChoices(){
   filterEl.replaceChildren(...choices);
 }
 function setFilterOpen(open,restoreFocus=false){
+  if(open)selectRail(false);
   filterEl.hidden=!open;
   document.dispatchEvent(new CustomEvent('oc:mail-filter-open',{detail:{open}}));
   if(open){
@@ -979,6 +980,7 @@ attentionBadge.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto mail-atten
 attentionBadge.hidden=true;
 attentionBadge.innerHTML=OrreryIcons.markup('warning')+'<span class="mail-attention-count">0</span>';
 attentionBadge.addEventListener('click',()=>{
+  selectRail(false);
   attentionOnly=!attentionOnly;
   if(attentionOnly){activePair=null;activePairParties=null;activeFilter='';activePeerParty=null;}
   setFilterOpen(false);
@@ -990,6 +992,130 @@ const gooWrap=mailHead?.querySelector('.goo-wrap');
 if(mailHead)mailHead.insertBefore(attentionBadge,gooWrap||filterEl);
 const phoneMedia=matchMedia('(max-width:1000px)');
 const mailRail=mailEl.closest('.col.mail')||mailEl.parentElement;
+// Keep the existing Mail DOM (including its thread, filters and scroll position).
+const tabs=document.getElementById('railTabs'), jobs=document.getElementById('railJobs');
+const mailTab=document.getElementById('railMail'), workTab=document.getElementById('railWork');
+const tabKey='oc-mail-rail-worktrees';
+let supported=false, workSession=null, newMail=0, preferWork=false;
+try{preferWork=localStorage.getItem(tabKey)==='1';}catch{}
+
+function badge(tab,count){
+  const mark=tab.lastElementChild, value=count>99?'99+':String(count);
+  if(mark.textContent===value)return;
+  mark.textContent=value;
+  mark.hidden=!count;
+  mark.title=tab===mailTab?'New mail':'Your turn';
+}
+function updateTurns(){
+  if(!supported)return;
+  let count=0;
+  for(const a of liveRosterAgents)if(a.running)count+=a.open_stickers?.count||0;
+  for(const a of peerSnapshot()?.agents||[])if(a.isLocal===false&&a.running&&a.shareable!==false&&!a.synthetic)
+    count+=a.open_stickers?.count||0;
+  badge(workTab,count);
+}
+function arrived(count){
+  if(count&&workSelected())badge(mailTab,newMail+=count);
+}
+function workSelected(){return !!jobs&&!jobs.hidden;}
+function sizeWork(){
+  if(!workSession?.loaded)return;
+  const root=workSession.frame.contentDocument.documentElement;
+  root.style.setProperty('--rail-text',getComputedStyle(mailRail).getPropertyValue('--right-text-size')||'12px');
+}
+function dropWork(){
+  if(workSession)disconnectWorktrees(workSession);
+  workSession=null;
+}
+function syncWork(hide=false){
+  const visible=hide!==true&&workSelected()&&jobs.clientHeight>0&&!document.hidden&&
+    !document.querySelector('#networkOverlay.on,#planetariumOverlay.on');
+  if(!visible){
+    if(!workSession||workSession.paused)return;
+    if(!workSession.loaded||!workSession.ready)return dropWork();
+    workSession.paused=true;
+    // A hidden iframe already reports zero scrollTop when a posted pause arrives.
+    const child=workSession.frame.contentWindow;
+    child.pauseWorktrees?.();
+    // Order the pause after any resume still waiting in the message queue.
+    child.postMessage({type:'net-pause'},location.origin);
+    workSession.frame.hidden=true;
+    workSession.detach?.();
+    workSession.detach=null;
+  }else if(!workSession){
+    workSession=connectWorktrees({host:jobs,ready:sizeWork,
+      close:()=>{selectRail(false);mailTab.focus();},
+      fail:()=>{selectRail(false);dropWork();showToast('Worktrees unavailable',true);}});
+  }else if(workSession.paused){
+    workSession.detach=OrreryDemo.attachFrame(workSession.frame);
+    workSession.frame.hidden=false;
+    workSession.paused=false;
+    workSession.frame.contentWindow.postMessage({type:'net-resume'},location.origin);
+    workSession.syncRoster();
+  }
+}
+function selectRail(work,remember=true){
+  if(work===workSelected()||work&&tabs.hidden)return;
+  if(work){
+    if(drawer)closeDrawer(false);
+    if(!filterEl.hidden)setFilterOpen(false);
+  }else{
+    syncWork(true);
+    badge(mailTab,newMail=0);
+  }
+  if(remember){
+    preferWork=work;
+    try{localStorage.setItem(tabKey,work?'1':'0');}catch{}
+  }
+  jobs.hidden=!work;
+  mailRail.classList.toggle('work-selected',work);
+  for(const tab of [mailTab,workTab]){
+    const selected=tab===(work?workTab:mailTab);
+    tab.setAttribute('aria-selected',String(selected));
+    tab.tabIndex=selected?0:-1;
+  }
+  paintGraph();
+  if(work)syncWork();
+}
+function refreshTabs(){
+  const enabled=supported&&!phoneMedia.matches&&!paneWindow;
+  if(!supported)dropWork();
+  if(enabled===!tabs.hidden)return;
+  tabs.hidden=!enabled;
+  if(enabled){
+    mailEl.setAttribute('role','tabpanel');
+    mailEl.setAttribute('aria-labelledby','railMail');
+    if(preferWork)selectRail(true,false);
+  }else{
+    selectRail(false,false);
+    mailEl.removeAttribute('role');
+    mailEl.removeAttribute('aria-labelledby');
+  }
+}
+function worktreesAvailable(value){
+  if(supported===value||!tabs)return;
+  supported=value;
+  updateTurns();
+  refreshTabs();
+}
+if(tabs){
+  mailTab.onclick=()=>selectRail(false);
+  workTab.onclick=()=>selectRail(true);
+  tabs.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    e.preventDefault();
+    const work=e.key==='End'||(e.key!=='Home'&&!workSelected());
+    selectRail(work);
+    (workSelected()?workTab:mailTab).focus();
+  };
+  phoneMedia.addEventListener('change',refreshTabs);
+  new ResizeObserver(syncWork).observe(jobs);
+  for(const event of ['visibilitychange','oc:planetarium-opened','oc:planetarium-closed'])
+    document.addEventListener(event,syncWork);
+  document.addEventListener('oc:right-text-size',sizeWork);
+  for(const event of ['oc:agents','oc:peer-preview-data','oc:peer-preview-changed'])
+    document.addEventListener(event,updateTurns);
+}
 const phoneLauncher=document.createElement('button');
 phoneLauncher.type='button';
 phoneLauncher.className='mail-phone-launcher';
@@ -1230,7 +1356,7 @@ function refreshPeerAvatars(){
   }
 }
 function paintGraph(){
-  const route=selectedRoute();
+  const route=workSelected()?null:selectedRoute();
   const showGraph=manualGraphOpen&&!route;
   graph.toggleAttribute('hidden',!showGraph);
   document.dispatchEvent(new CustomEvent('oc:mail-state',{detail:{graphOpen:showGraph,route:Boolean(route)}}));
@@ -1543,6 +1669,7 @@ function ingest(list,{live=false}={}){
     if(live&&seeded&&!byId.has(next.key))fresh.add(next.key);
     mergeMessage(next);
   }
+  arrived(fresh.size);
   renderMail({animate:fresh.size>0,fresh});
   // The record follows a Mail within seconds: ask now for the Mail before it, and once more on a later roster tick.
   terminalCheckAt=Date.now()+10000;
@@ -1644,6 +1771,7 @@ function syncPeerMail(snapshot=null){
     return;
   }
   const localMachineChanged=lastPeerLocalMachine!==localMachine;
+  const notify=lastPeerSignature&&!localMachineChanged;
   lastPeerSignature=signature;
   lastPeerLocalMachine=localMachine;
   rebuildPeerParties(data);
@@ -1652,6 +1780,9 @@ function syncPeerMail(snapshot=null){
     const next=peerMessageFromRaw(raw);
     if(!next)continue;
     const prior=byId.get(next.key);
+    // A disconnected peer can return old rows that are no longer in byId.
+    if(notify&&!seenPeerIds.has(next.key))arrived(1);
+    seenPeerIds.add(next.key);
     if(next.body_md===null&&prior&&samePeerMail(prior,next)){
       next.body_md=prior.body_md;
       next.bodyTruncated=prior.bodyTruncated;
@@ -2241,16 +2372,18 @@ document.addEventListener('oc:prefs-changed',event=>{
 });
 document.getElementById('conversationEnabled').addEventListener('change',()=>queueMicrotask(refreshMailPeople));
 document.addEventListener('oc:filter-agent',event=>{
+  if(event.detail?.openMail)selectRail(false);
   const party=event.detail?.party;
   if(party&&peerEnabled()&&openPeerMail(party))return;
   clearedAgent='';
   selectMailFilter(event.detail?.agent,{openMail:event.detail?.openMail===true});
 });
-document.addEventListener('oc:peer-open-mail',event=>{openPeerMail(event.detail?.party);});
+document.addEventListener('oc:peer-open-mail',event=>{selectRail(false);openPeerMail(event.detail?.party);});
 document.addEventListener('oc:peer-compose-mail',()=>{if(mailPhoneOpen())setMailPhone(false,{focus:false});});
 document.addEventListener('oc:peer-preview-changed',()=>syncPeerMail());
 document.addEventListener('oc:peer-preview-data',event=>syncPeerMail(event.detail?.snapshot||null));
 document.addEventListener('oc:filter-mail-pair',event=>{
+  selectRail(false);
   const {a,b,aParty,bParty,aKey,bKey}=event.detail||{};
   const resolvedAKey=text(aKey||peerPartyKeyOf(aParty));
   const resolvedBKey=text(bKey||peerPartyKeyOf(bParty));
@@ -2301,6 +2434,7 @@ document.addEventListener('oc:focus-agent',event=>{
   selectMailFilter(name,{requireExisting:true});
 });
 window.OrreryMail=Object.freeze({
+  worktreesAvailable,
   setTrigger(el){if(el)filterTrigger=el;},
   openFilterPanel(){if(filterEl.hidden)setFilterOpen(true);},
   closeFilterPanel(){if(!filterEl.hidden)setFilterOpen(false);},
@@ -2313,11 +2447,12 @@ window.OrreryMail=Object.freeze({
     attentionOnly,attentionCount:peerEnabled()?peerAttentionMessages(peerSnapshot()).length:0,
     peerParty:activePeerParty?{key:activePeerParty.key,name:activePeerParty.name}:null}),
 
-  toggleOrder(){setTimeline(!timeline,{persist:true});},
+  toggleOrder(){selectRail(false);setTimeline(!timeline,{persist:true});},
   graphOpen:()=>manualGraphOpen,
   routeOpen:()=>Boolean(selectedRoute())||Boolean(manualGraphOpen&&graph.hasAttribute('hidden')),
   toggleGraph,
 });
+if(typeof mailWorktreesSupported!=='undefined')worktreesAvailable(mailWorktreesSupported);
 paintGraph();
 ingest(OC.mailBacklog());
 syncPeerMail();
