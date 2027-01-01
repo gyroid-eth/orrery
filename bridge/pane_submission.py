@@ -506,7 +506,7 @@ def codex_draft_footer(lines):
 def rendered_steer(view, text, lines, *, voice=False):
     """Check application-painted rows against one acknowledged single-line paste."""
     if (view is None or not view.steer_editor
-            or not (view.editor in ('claude', 'hermes', 'codex') or voice and view.editor == 'dsh')
+            or not (view.editor in ('claude', 'hermes', 'codex', 'agy') or voice and view.editor == 'dsh')
             or not view.steer_observed or not text or '\n' in text or '\r' in text):
         return view
     rows = view.steer_wrap_rows
