@@ -16,7 +16,7 @@ from question_screen import (AGY_APPROVAL_CONTROLS, AGY_APPROVAL_PROMPT, AGY_MEN
                              claude_written_answer, command_matches,
                              dsh_approval_candidate, dsh_current_screen, hermes_approval_locale,
                              join_wrapped_hint, panel_candidate,
-                             parse_agy_limit, parse_ask_user_question, parse_cancel_only,
+                             parse_agy_limit, parse_ask_user_question, parse_cancel_only, parse_codex_reminder,
                              parse_numbered_choice, parse_question, question_candidate,
                              same_question, startup_candidate, valid_choice)
 
@@ -635,6 +635,8 @@ def parse_screen(text, command, harness=None):
         return approval
     if approval := parse_agy_command_approval(text, harness, command):
         return approval
+    if reminder := parse_codex_reminder(text, harness, command):
+        return reminder
     if limit := parse_agy_limit(text, harness, command):
         return limit
     # Antigravity's history records completed steps, not the pending

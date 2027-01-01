@@ -425,12 +425,26 @@ def test_mini_node_under_stationary_mouse_waits_for_motion(mini_browser):
     client.call('Emulation.setFocusEmulationEnabled', enabled=False)
     evaluate("""movingNode.focus();hideAgentDetail(movingNode,true);
       movingNode.addEventListener('focus',()=>window.nodeRefocused=true)""")
+
+    # A CDP tab switch can return before the renderer receives focus or blur.
+    def wait_for_focus_change(target, event, condition):
+        assert evaluate(f"""new Promise(resolve=>{{
+          const ready=()=>({condition});
+          if(ready())return resolve(true);
+          const timer=setTimeout(()=>resolve(false),3000);
+          {target}.addEventListener('{event}',()=>{{
+            clearTimeout(timer);
+            resolve(ready());
+          }},{{once:true}});
+        }})"""), condition
+
     other = client.call('Target.createTarget', url='about:blank')
     try:
         client.call('Target.activateTarget', targetId=other['targetId'])
-        assert not evaluate('document.hasFocus()')
+        wait_for_focus_change('window', 'blur', '!document.hasFocus()')
         client.call('Page.bringToFront')
-        assert evaluate('document.hasFocus() && window.nodeRefocused && document.activeElement===movingNode')
+        wait_for_focus_change('movingNode', 'focus',
+                              'document.hasFocus() && window.nodeRefocused && document.activeElement===movingNode')
         assert evaluate('agentDetail.hidden')
     finally:
         client.call('Target.closeTarget', targetId=other['targetId'])

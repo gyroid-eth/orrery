@@ -914,6 +914,9 @@ def _cutover_maintenance_active() -> bool:
     return isinstance(data, dict) and data.get("active") is True
 
 
+BODY_IDLE_SECONDS = 30
+
+
 @web.middleware
 async def track_backend_writes(request: web.Request, handler):
     activity = request.app[BACKEND_ACTIVITY_KEY]
@@ -928,9 +931,31 @@ async def track_backend_writes(request: web.Request, handler):
             headers={"Retry-After": "5"},
         )
     operation = {"/api/exit": "exit", "/api/jump": "restart",
-                 "/telemetry/session-action": "permission restart"}.get(request.path, "cockpit write")
+                 "/telemetry/session-action": "permission restart"}.get(
+                     request.path, request.match_info.route.resource.canonical
+                     if request.match_info.route.resource else "cockpit write")
+    # Interrupt only a stalled body read, never cancel work in the handler.
+    stream = request.content
+    timer = None
+
+    def check_body(previous=None):
+        nonlocal timer
+        if stream.is_eof() or stream.exception():
+            return
+        if stream.total_bytes == previous:
+            error = web.HTTPRequestTimeout()
+            error.force_close()
+            stream.set_exception(error)
+            return
+        timer = asyncio.get_running_loop().call_later(BODY_IDLE_SECONDS, check_body, stream.total_bytes)
+
     with activity.track(operation):
-        return await handler(request)
+        check_body()
+        try:
+            return await handler(request)
+        finally:
+            if timer:
+                timer.cancel()
 
 
 # Identifies this backend process. The page compares it on every poll and
