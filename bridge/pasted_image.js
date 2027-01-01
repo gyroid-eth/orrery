@@ -56,7 +56,6 @@ window.OrreryPastedImage=(()=>{
   }
   const pasted=note=>window.OrreryImageRegionNote?.snapshot(note.imageRegionProof)?.target?.pasted;
   const linked=id=>window.pinDeck?.reader.notes.filter(n=>pasted(n)?.id===id)||[];
-  const masked=()=>window.OrreryDemo?.on||window.OrreryDemoBootstrap;
   function matches(p){return p.owner&&p.owner===pastedOwner();}
   async function crop(item,pixels,cache){
     const p=item.scope.target.pasted;
@@ -84,10 +83,10 @@ window.OrreryPastedImage=(()=>{
   }
   function close(){serial++;viewer?.close();active=null;}
   async function open(entry,icon,note){
-    if(masked())return;
+    if(window.OrreryDemoBootstrap)return;
     close();
     const turn=serial,owner=pastedOwner(),agent=activeSession();
-    const current=()=>turn===serial&&!masked()&&promptFiles.entries.includes(entry)&&owner===pastedOwner();
+    const current=()=>turn===serial&&!window.OrreryDemoBootstrap&&promptFiles.entries.includes(entry)&&owner===pastedOwner();
     try{
       if(!await conversationView.ready()||!current()||!owner||!await pinDeck.whenRestored()||!current())
         throw Error('Open the original conversation to add notes.');
@@ -109,7 +108,6 @@ window.OrreryPastedImage=(()=>{
           returnFocus:()=>opener?.isConnected?opener:promptInput,
           onClose:()=>{panel.hidden=true;active=null;serial++;queueMicrotask(()=>{if(!active)opener=null;});}});
         panel.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing)viewer.dismiss();});
-        new MutationObserver(()=>{if(masked())close();}).observe(document.documentElement,{attributes:true,attributeFilter:['data-demo']});
       }
       const pasted={id:entry.pasteId,owner,file:entry.file,width,height};
       async function begin(){

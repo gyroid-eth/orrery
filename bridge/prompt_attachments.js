@@ -216,15 +216,7 @@
         const masked=root.OrreryDemo?.on;
         if(entry.preview&&!masked){
           icon=node('img','prompt-file-preview');icon.src=composites.get(entry)?.url||entry.preview;icon.alt='';
-          if(openImage&&entry.pasteId){
-            icons.set(entry,icon);
-            icon.tabIndex=0;icon.setAttribute('role','button');icon.setAttribute('aria-label','Open image for notes');
-            icon.style.cursor='pointer';
-            icon.onclick=()=>{if(mayEdit()&&entries.includes(entry))openImage(entry,icon);};
-            icon.onkeydown=e=>{
-              if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(!e.repeat)icon.click();}
-            };
-          }
+          if(openImage&&entry.pasteId)icons.set(entry,icon);
         }else{
           const svg='http://www.w3.org/2000/svg';
           icon=document.createElementNS(svg,'svg');icon.classList.add('prompt-file-icon');
@@ -233,6 +225,16 @@
           line.setAttribute('d',entry.extension==='pdf'?'M3 1h6l4 4v12H3z M9 1v5h4 M5 13l2-3 1 3 3-1':
             'M3 1h6l4 4v12H3z M9 1v5h4 M5 10h6 M5 13h5');
           line.setAttribute('stroke','currentColor');line.setAttribute('fill','none');icon.append(line);
+        }
+        if(openImage&&entry.pasteId&&!root.OrreryDemoBootstrap){
+          const open=()=>{if(mayEdit()&&entries.includes(entry))openImage(entry,icon);};
+          icon.setAttribute('tabindex','0');icon.setAttribute('role','button');icon.setAttribute('aria-label','Open image for notes');
+          icon.removeAttribute('aria-hidden');
+          icon.style.cursor='pointer';
+          icon.onclick=open;
+          icon.onkeydown=e=>{
+            if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(!e.repeat)open();}
+          };
         }
         label.textContent=masked?(entry.kind==='image'?'Image':'File'):entry.name;item.title=label.textContent;
         remove.type='button';remove.textContent='×';remove.title='Remove '+label.textContent;
@@ -246,7 +248,7 @@
           paint();clip.focus({preventScroll:true});
         };
         item.append(icon,label);
-        if(openImage&&entry.pasteId&&!masked){
+        if(openImage&&entry.pasteId&&!root.OrreryDemoBootstrap){
           const reason=root.OrreryPasteShare?.reason(entry);
           if(reason){
             const status=node('small','paste-status');
