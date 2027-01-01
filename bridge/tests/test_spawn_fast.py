@@ -279,7 +279,9 @@ def test_a_late_local_reply_cannot_win_after_a_remote_round_trip(tour_browser):
 
 def test_running_agent_switch_never_refreshes_or_uses_speed(tour_browser):
     result = run_picker(tour_browser, """
-      spawnSwitch={session:'Fixture',model:'fixture-one',family:'codex',harness:'codex-cli',remote:false};
+      const agent={name:'Fixture',running:true,act_state:'wait',program:'codex-cli',provider:'openai',model_id:'fixture-one'};
+      spawnSwitch={session:agent.name,original:structuredClone(agent),changes:{},open:false,remote:false,
+        model:agent.model_id,effort:agent.effort,harness:SpawnPicker.harnessKey(agent.program),family:switchAgentFamily(agent)};
       await show();click();return {reads,visible:visible(),picked:switchChoice()?.value};
     """)
     assert result["reads"] == [] and not result["visible"]
