@@ -531,10 +531,81 @@
           assert(!field.readOnly && field.value === 'a音b' && !dragEvents.some(e => e.type === 'reply' && e.id === 'q1'), 'voice inserts once without sending or replacing selection');
           mic.click();
           S.applyDemo({active:true, blocked:true});
-          finishVoice('', 'late');
-          assert(cancelled && !document.body.innerText.includes('late'), 'Demo cancels recording');
+          assert(cancelled && !el('.sticker-mic').disabled, 'blocked Demo cancels the old recording but keeps the mic enabled');
+          assert(el('[data-id="q1"] .sticker-question').textContent === '', 'blocked Demo still hides card text');
           S.applyDemo({active:false});
-          assert(el('.sticker-card textarea').value === 'a音b', 'late voice discarded');
+          finishVoice('', 'voiced');
+          assert(el('.sticker-card textarea').value === 'a音b', 'late dictation cannot overwrite the draft');
+          const realMask = window.OrreryDemoMask;
+          // A Demo change rebuilds every card, preserving only committed reply state.
+          window.OrreryDemoMask = {
+            create: () => ({
+              project: s => ({ text: String(s).replace(/secret|pickA|note\.md|remote\.txt|Obsidian|Open|with/gi, m => '*'.repeat(m.length)), ranges: [] }),
+              mask: s => String(s).replace(/secret|pickA|note\.md|remote\.txt|Obsidian|Open|with/gi, m => '*'.repeat(m.length)),
+            }),
+          };
+          try {
+            cancelled = false;
+            const fullItem = {
+              ...first, id: 'fullDemoVoice', agent: 'SampleAlpha',
+              text: 'Check secret',
+              detail: 'Review detail\nPick any: pickA | safeB',
+              file: '/tmp/note.md',
+              faceDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+              readerAvailable: true,
+            };
+            const fwdItem = {
+              ...first, id: 'fwdDemoVoice', agent: 'SampleAlpha', forwardedFrom: 'PeerHost',
+              verifiedPeer: true, replyReady: true, attachmentName: 'remote.txt',
+              text: 'Remote secret', detail: 'Check remote',
+            };
+            S.render({ oneList:true, demo:{active:false}, items:[fullItem, fwdItem], selected:'fullDemoVoice' });
+            const fullCard = () => el('[data-id="fullDemoVoice"]'), fwdCard = () => el('[data-id="fwdDemoVoice"]');
+            S.addFiles(fullItem.id, [{path:'/example/secret.txt',name:'secret.txt'}]);
+            fullCard().querySelector('.sticker-choice').click();
+            const field = fullCard().querySelector('textarea');
+            field.value = 'draft '; field.dispatchEvent(new Event('input')); field.focus();
+            fullCard().querySelector('.sticker-mic').click();
+            S.applyDemo({ active:true, words:['secret','pickA','note.md','remote.txt','Obsidian','Open','with'] });
+            assert(cancelled && !field.isConnected, 'Demo switch cancels dictation and replaces the card');
+            assert(fullCard().querySelector('.sticker-file-chip-name').textContent==='******.txt', 'attachment name masked');
+            const mic = fullCard().querySelector('.sticker-mic');
+            assert(!mic.disabled, 'Demo allows dictation');
+            const draft = fullCard().querySelector('textarea');
+            draft.setSelectionRange(6,6);
+            mic.click();
+            finishVoice('', 'secret');
+            assert(draft.value==='draft secret' && !draft.readOnly, 'Demo inserts voice text');
+            assert(fullCard().querySelector('.sticker-field-mask').textContent.includes('******'), 'Demo masks dictated text');
+            assert(!fullCard().querySelector('.sticker-file-btn').textContent.includes('note.md'), 'Demo ON masks file button');
+            assert(!fullCard().querySelector('.sticker-choice').firstChild.textContent.includes('pickA'), 'Demo ON masks choice text');
+            assert(!fullCard().querySelector('.sticker-also').textContent.includes('with'), 'Demo ON re-masks also label');
+            assert(!fullCard().querySelector('.sticker-vault-btn').title.includes('Open'), 'Demo ON masks vault button title');
+            assert(!fullCard().querySelector('.sticker-reader-icon-btn').title.includes('Open'), 'Demo ON masks reader button title');
+            assert(!fwdCard().querySelector('.sticker-attachment-btn').textContent.includes('remote.txt'), 'Demo ON masks forwarded attachment button');
+            assert(!fwdCard().querySelector('.sticker-relay-btn').title.includes('Open'), 'Demo ON masks relay button title');
+            assert(!document.title.includes('secret'), 'Demo ON keeps safe title');
+            S.applyDemo({ active:true, blocked:true });
+            assert(fullCard().querySelector('.sticker-file-btn').textContent === '', 'blocked Demo clears file button');
+            assert(fullCard().querySelector('.sticker-choice').firstChild.textContent === '', 'blocked Demo clears choice text');
+            assert(fullCard().querySelector('.sticker-also').textContent === '', 'blocked Demo clears also text');
+            assert(fullCard().querySelector('.sticker-vault-btn').title === '', 'blocked Demo clears vault button title');
+            assert(fullCard().querySelector('.sticker-reader-icon-btn').title === '', 'blocked Demo clears reader button title');
+            assert(fwdCard().querySelector('.sticker-attachment-btn').textContent === '', 'blocked Demo clears forwarded attachment button');
+            assert(fwdCard().querySelector('.sticker-relay-btn').textContent === '', 'blocked Demo clears relay button title');
+            assert(!fullCard().querySelector('.sticker-avatar-img'), 'blocked Demo hides face portrait');
+            assert((fullCard().querySelector('.sticker-avatar-initials')?.textContent || '') === '', 'blocked Demo clears fallback initials');
+            assert(document.title === 'ORRERY Stickers', 'blocked Demo clears masked title');
+            S.applyDemo({ active:false });
+            assert(fullCard().querySelector('.sticker-file-btn').textContent.includes('note.md'), 'Demo OFF restores file button');
+            assert(fullCard().querySelector('.sticker-choice').firstChild.textContent === 'pickA', 'Demo OFF restores choice text');
+            assert(!fullCard().querySelector('.sticker-avatar-img').hidden, 'Demo OFF restores face portrait');
+            assert(fullCard().querySelector('textarea').value === 'draft secret', 'draft survives Demo switches');
+            assert(fullCard().querySelector('.sticker-file-chip-name').textContent === 'secret.txt', 'attachment survives Demo switches');
+            assert(fullCard().querySelector('.sticker-choice').getAttribute('aria-checked') === 'true', 'choice survives Demo switches');
+          } finally {
+            window.OrreryDemoMask = realMask;
+          }
           for (const relay of [false,true]) {
             const item = relay ? {...first, forwardedFrom:'SamplePeer@host', verifiedPeer:true} : {...first};
             item.id = relay ? 'relayVoice' : 'localVoice';

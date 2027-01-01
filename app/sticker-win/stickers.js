@@ -545,7 +545,6 @@
   }
 
   let voice = null;
-  let demoKnown = false;
   function protectVoice(leave) {
     const take = voice;
     if (!take) return false;
@@ -1049,7 +1048,7 @@
     const mic = replyEl.querySelector('.sticker-mic');
     if (mic) {
       mic.hidden = !replyReady || !!item.needsCutover || rt.locked;
-      mic.disabled = rt.picking || state.demo.active || state.demo.blocked || !demoKnown ||
+      mic.disabled = rt.picking ||
         !global.stickerDictation || (active && !voice.recording);
       mic.title = active ? (voice.recording ? 'Finish dictation' : voice.label) : 'Dictate reply';
       mic.setAttribute('aria-label', mic.title);
@@ -1982,7 +1981,7 @@
       mic.onclick = e => {
         e.stopPropagation();
         if (voice) { if (voice.item === item) voice.audio.stop(); return; }
-        const available = () => demoKnown && !state.demo.active && !state.demo.blocked &&
+        const available = () =>
           !document.hidden && !state.folded && state.selected === item.id && state.items.includes(item) &&
           cardEl.isConnected && !item.needsCutover && item.replyReady !== false && !rt.locked && !rt.picking;
         if (!available() || mic.disabled) return;
@@ -2207,9 +2206,6 @@
   }
 
   function applyDemo(demoConfig) {
-    demoKnown = typeof demoConfig?.active === 'boolean';
-    if (voice && demoKnown && !demoConfig.active && !demoConfig.blocked) return;
-    cancelVoice();
     const normalized = normalizeDemoState(demoConfig);
     state.demo = normalized.demo;
     state.masker = normalized.masker;
@@ -2310,7 +2306,7 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'sticker-pill-btn sticker-vault-btn';
-    button.title = 'Open in Obsidian';
+    button.title = maskText('Open in Obsidian');
     button.setAttribute('aria-label', button.title);
     button.innerHTML = ICONS.gem;
     button.hidden = !getRuntime(item.id).inVault;
@@ -2443,7 +2439,6 @@
 
   function render(nextState) {
     cancelVoice();
-    demoKnown = typeof (nextState.demo || nextState.mask)?.active === 'boolean';
     if (!nextState || typeof nextState !== 'object') return;
     state.oneList = Boolean(nextState.oneList);
     root.classList.toggle('one-list', state.oneList);
