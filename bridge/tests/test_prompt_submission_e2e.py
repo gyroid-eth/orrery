@@ -571,6 +571,41 @@ async def test_rendered_steer(monkeypatch, harness, state):
     await check_routes(monkeypatch, harness, state, 80)
 
 
+def steer_capture(editor, width, rows, y, x):
+    state = f'1:100:%1:$1:@1:200:{y}:{x}:{width}:30:0:0:0'
+    meta = '\t'.join([str(Path.cwd()), '100', '%1', '200', str(y), '0', str(x), '1', editor, '', state, ''])
+    return submission.frame(meta, rows, '%1', steer=True)
+
+
+@pytest.mark.parametrize('width', [47, 60, 80, 81])
+@pytest.mark.parametrize('sample', ['画面の表示を確認してください。', 'Please check the screen. '])
+def test_narrow_steer_wrap(width, sample):
+    text = sample * 6 + 'OK'
+    parts, column = wrap_notice('', text, width - 4)
+    if not parts[-1]:
+        parts.pop()
+        column = width - 4
+    border = '─' * width
+    rows = [border, '❯ ' + parts[0].rstrip(), *('  ' + row.rstrip() for row in parts[1:]), border]
+    view = steer_capture('claude', width, rows, len(parts), column + 2)
+    assert submission.steer_draft_matches(submission.rendered_steer(view, text, rows), text)
+    changed = text.replace(sample, 'edited', 1)
+    assert not submission.steer_draft_matches(submission.rendered_steer(view, changed, rows), changed)
+
+
+def test_narrow_steer_hints():
+    rule = '─' * 47
+    codex = [rule, '› ', rule, '  Status', '  ← for agents · esc to interrupt     ⚠ 2 · f2']
+    assert steer_capture('codex', 47, codex, 1, 2).running
+
+
+@pytest.mark.parametrize('style,empty', [('\x1b[3m\x1b[38;5;136m', True), ('', False)])
+def test_narrow_steer_placeholder(style, empty):
+    rows = [' ☤ Fixture · 1m', '─' * 47, style + '☤ msg=interrupt · /queue · /bg · /steer · Ctrl+']
+    view = steer_capture('hermes', 47, rows, 2, 2)
+    assert view.running and view.empty is empty
+
+
 async def check_routes(monkeypatch, harness, state, width, *, rejected=None, legacy=None, mobile=False,
                        notices=(), preparing=False, race=None, picker_without_generation=None, hermes_retry=None,
                        delayed_command=None, spinner_event=None, repaint_text=None, prompts=None):

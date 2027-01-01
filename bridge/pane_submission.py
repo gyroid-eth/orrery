@@ -165,7 +165,7 @@ CODEX_PASTE_STYLE = _core.CODEX_PASTE_STYLE
 CODEX_QUEUE_HINT = _core.CODEX_QUEUE_HINT
 CODEX_INTERRUPT_FOOTER = re.compile(
     r'(?:← for agents|tab to queue message) · esc to interrupt'
-    r'(?: +⚠ [1-9]\d* warnings? · f2 to view)?')
+    r'(?: +⚠ [1-9]\d*(?: warnings? · f2 to view| · f2))?')
 CODEX_WORKING = re.compile(
     r'^[•◦] (?P<label>' + CODEX_WORK_LABEL + ') ' + CODEX_WORK_CLOCK
     + r'(?: · [1-9]\d* background terminals? running'
@@ -504,24 +504,15 @@ def rendered_steer(view, text, lines):
         return view
     if view.editor == 'codex' and not codex_draft_footer(lines):
         return view
-    width = int(view.key_state.split(':')[8])
+    # TUI line breaks can leave several unused cells before a wide glyph.
+    # Match every character, allowing only one dropped separator at a break.
     offset = 0
     for i, row in enumerate(rows):
+        if i and text.startswith(' ' + row, offset):
+            offset += 1
         if not text.startswith(row, offset):
             return view
         offset += len(row)
-        if i == len(rows) - 1:
-            break
-        indent = (0 if i else 4) if view.editor == 'hermes' else 2
-        free = width - indent - _row_width(row)
-        following = rows[i + 1]
-        if text.startswith(' ' + following, offset):
-            offset += 1
-            needed = 1 if view.editor == 'hermes' else 1 + _row_width(following.split(' ', 1)[0])
-        else:
-            needed = _row_width(following[0])
-        if free < 0 or free > needed:
-            return view
     if offset != len(text):
         return view
     return replace(view, steer_wrap_rows=(text,), steer_draft_visible=True)
@@ -1098,6 +1089,12 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
         steer_question_blocked = _steer_question_blocked
     parser = _CockpitParser(steer=steer, pane_width=pane_width, agy_completion=agy_completion,
                             steer_question_blocked=steer_question_blocked)
+    # Restore only a right-clipped, italic compact Hermes placeholder.
+    # The parser still checks the caret, busy glyph and status bar.
+    hint = '☤ msg=interrupt · /queue · /bg · /steer · Ctrl+C cancel'
+    if (steer and 18 <= pane_width < len(hint) and lines
+            and lines[-1] == '\x1b[3m\x1b[38;5;136m' + hint[:pane_width]):
+        lines = [*lines[:-1], lines[-1] + hint[pane_width:]]
     return parser.parse(fields, lines, pane)
 
 
