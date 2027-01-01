@@ -259,6 +259,9 @@ class Frame(_core.FrameProperties):
     paste_chars: int | None = None
     codex_queue_hint: bool = False
     paste_lines: int | None = None
+    # Narrow dsh cards show only counts. DraftReceipt also accepts cards
+    # with a preview from other adapters.
+    dsh_paste_preview: str | None = None
     command_ends_at_cursor: bool = False
     mcp_preparing: bool = False
     bash_mode: bool = False
