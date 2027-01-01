@@ -2591,7 +2591,11 @@ async def test_host_steer_dispatches_one_non_interrupting_key(monkeypatch, tmp_p
     ('claude', '', 'output-race-before-first-byte', True),
 ])
 async def test_host_steer_refuses_changed_or_unverified_state(monkeypatch, tmp_path, editor, mode, failure, pastes):
-    result, _, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure)
+    result, diagnostics, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure)
+    if failure in ('restart-before-paste', 'proof-reversed-at-server-paste'):
+        assert diagnostics == {'reason': 'steer-unavailable', 'detail': 'screen-busy'}
+    if pastes:
+        assert diagnostics['reason'] != 'steer-unavailable'
     assert result in ({'refused', 'unknown'} if pastes else {'refused'})
     assert writes in ([['paste-buffer'], ['paste-buffer', 'BSpace']] if pastes else [[]])
 

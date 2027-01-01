@@ -2053,6 +2053,12 @@ class TmuxControlBridge:
 
         def outcome(status, reason):
             if diagnostics is not None:
+                # Only an unsent paste or an explicit tmux refusal permits
+                # queue fallback. Clearing a pasted draft also resets wrote.
+                if (status == 'refused' and reason == 'steer-state-changed'
+                        and not wrote and not paste_acknowledged):
+                    reason = 'steer-unavailable'
+                    diagnostics['detail'] = 'screen-busy'
                 diagnostics["reason"] = reason
                 if (status == 'refused' and last_input_state is not None
                         and reason in ('editor-not-ready', 'editor-not-empty', 'editor-changed')):
