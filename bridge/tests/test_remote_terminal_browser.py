@@ -67,7 +67,7 @@ def telemetry_fixture(root):
     return module
 
 
-def exercise_browser(url, tmp_path, previous_html, busy):
+def exercise_browser(url, tmp_path, previous_html, busy, queue_without_paste_flag):
     port = _free_port()
     log = tmp_path / 'chromium.log'
     with log.open('wb') as output:
@@ -114,6 +114,10 @@ def exercise_browser(url, tmp_path, previous_html, busy):
         if busy:
             camera.input('#promptInput', 'First line\nSecond line')
             camera.key('Enter')
+            if queue_without_paste_flag:
+                camera.wait("toastEl.textContent.includes('the terminal could not safely paste this input')")
+                assert camera.js(r"promptInput.value==='First line\nSecond line' && promptUnconfirmed.hidden && !promptRefusal.hidden")
+                return
             camera.wait('toastEl.textContent.includes("Draft in Fixture@node-b\'s terminal, awaiting submission")')
             camera.wait(f"document.querySelector('{output_selector}')?.textContent.includes('Second line')")
             camera.key('Enter')
@@ -199,6 +203,9 @@ async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, route):
 
         monkeypatch.setattr(pane_submission, 'observed_key_command', reject_enter)
     with remote_editor(tmp_path, busy) as (boundary, call, entered):
+        # Before tmux 3.7 the native queue cannot verify bracketed paste for multiline input.
+        queue_without_paste_flag = (route == 'busy-queue' and
+                                    not call('display-message', '-p', '#{bracket_paste_flag}').stdout.strip())
         adapter = backend.create_app(boundary, mobile_input_enabled=True)
         adapter[mobile_access.INPUT_KEY].resolver = FixturePaneResolver(call)
         async with TestServer(adapter, host='127.0.0.1') as remote, ClientSession() as client:
@@ -272,12 +279,17 @@ async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, route):
                             desktop.middlewares.append(web.middleware(show_cockpit))
                         async with TestServer(desktop, host='127.0.0.1') as cockpit:
                             await asyncio.to_thread(exercise_browser, str(cockpit.make_url('/cockpit.html?peer_preview=1')),
-                                                     tmp_path, previous_html, busy)
+                                                     tmp_path, previous_html, busy, queue_without_paste_flag)
                 finally:
                     await asyncio.to_thread(fixture._teardown_bridge_stack, stack)
 
         if busy:
             assert not entered.exists()
+            if queue_without_paste_flag:
+                assert receipts == [('queue', 'refused', 'paste-unavailable')]
+                screen = call('capture-pane', '-p').stdout
+                assert 'First line' not in screen and 'Second line' not in screen
+                return
             assert 'Second line' in call('capture-pane', '-p').stdout
             first = (('commit', 'drafted', 'screen-changed-before-key') if route == 'busy-commit'
                      else ('queue', 'drafted', None))
