@@ -138,6 +138,12 @@ Converse や Dictation を始めると、PDF の声は止まります。音の�
 4. **Thinking** 中も続けて話せ、通話中に手で文や画像を付けてそのまま送ることもできます（手で送った分の返事も声で読み上げます）。再生中は相手の顔（`Interrupt playback`）をタップして返事を止められ、エコー除去が有効なら声でも割り込めます（通話中に顔を押して割り込む動きはスマホ実機ではまだ確かめていません）。返事が何回かに分かれても、届いた順に全部読みます。通話を終えるには赤い受話器（**`End call`**）を押します。
 5. Converse の間は画面が自動で消えないようにします。別のアプリに移る、画面を消す、通信が一時的に切れると **`Reconnecting`** になり、自動復帰できないときは **`Tap to continue`** と出ます。相手の顔（**`Continue call`**）を 1 回押すと復帰します。自分の操作以外で止まったときは短い音や震えと **`Call ended`**・理由を表示します。Android でイヤホンを外すと、**`Headset disconnected`** と出て一時停止します。相手の顔を押すと続きます（実機では [Android アプリ](android.md)で確かめました。Chrome ではまだ確かめていません）。Dictation は画面を離れると終了します。
 
+ホームの **⋯** → **Settings** → **Voice** でも、**Language**（`Auto` / `日本語` / `English`）・**Interruption sensitivity**（`Low` / `Std` / `High`）・**Scientist voices** を切り替えられます。通話中に相手が作業中のときは発話を順にまとめて待ち、送信待ちの間に自分で通話を終えると、その発話は同じ相手への下書きに追記されます。
+
+## デスクトップの付箋で声で返す
+
+Mac と Windows のデスクトップ付箋カードでも、返信欄のマイク（**`Dictate reply`**）から声で返事を書けます。もう一度押すと聞き取りを終え（Mac は **`Stop dictation`**、Windows は **`Finish dictation`**）、取り消しは Mac が **×**（**`Cancel dictation`**）、Windows が **`Cancel`** ボタンです。録音中に付箋を閉じたり畳んだりしようとすると確認ダイアログ（Mac は `Keep your voice reply?`、Windows は `Keep recording?`）が出て、**`Stop and keep draft`** で下書きに残せます。文字起こしは Cockpit の音声機能を使うため、利用できないときは `Voice unavailable. Check Cockpit.` と出ます。Demo モード中の伏せ字（マスキング）にも従います。
+
 ## 困ったとき
 
 | 表示・症状 | 対処 |

@@ -55,14 +55,18 @@ Open a shared file, use the pencil to mark a spot and type a comment or dictate 
 | --- | --- |
 | Markdown or PDF | Select text or box a figure or scan in a PDF. See [text selection requirements](voice.md). On Windows (WSL) and Linux you can also select Type 3 text in PDFs printed from Chrome when the glyph positions can be matched. |
 | Still image or video | Box an area to send a crop. Pause an attached video first to include the time. Press **▶** below the video to resume. You can also [select a time range](#select-a-time-range-in-a-video). |
-| HTML | Navigate to the slide, choose **Add notes** (pencil), then drag across text or click a spot. **Select area** records one box with its position, bounds and any text or component names inside, then restores text and point selection. Press the pencil again to use slide controls. |
-| STL or OBJ | Rotate and zoom, then pin or box an area to include the viewing angle. You can also [measure the model](#measure-a-3d-model). On a phone, rotate with one finger and zoom or pan with two. |
+| HTML | Navigate to the slide, choose **Add notes** (pencil), then drag across text or click a spot. **Select area** records one box with its position, bounds and any text or component names inside, then restores text and point selection. Press the pencil again to use slide controls. HTML files from remote peer conversations also preview in the sandboxed Reader with comments. |
+| STL or OBJ | Rotate and zoom, then pin or box an area to include the viewing angle. You can also [measure the model](#measure-a-3d-model). On a phone, rotate with one finger and zoom or pan with two. STL and OBJ files from remote peer conversations also preview with comments. |
 | Word or PowerPoint | Open a .docx or .pptx shared in the conversation and annotate the PDF preview. |
 | Excel | Open an .xlsx sheet, select a cell or range, then select the pencil. On a phone, use the list to revisit comments across sheets. The excerpt includes up to 32 cells and 800 characters. |
 
 Install LibreOffice on the computer holding the file. Without it, Word and PowerPoint previews show an installation prompt. Excel still shows saved values and formulas, but cannot recalculate missing results.
 
 Select a number to reopen a comment before sending. If only three comments appear after sending, select **+… more** in the message to see the rest and **Show less** to collapse them. If you see **Check delivery**, check the terminal. Choose **Return to draft** only if the message did not arrive.
+
+#### Annotate pasted screenshots
+
+Open an image pasted into the composer to add region comments or pen drawings, then send them together with the original image. In the same local conversation, pasted screenshots, drawings, and comments sync between desktop and tablet/phone so you can send them from either side. If an image reference expires, ORRERY checks the original record and image again; if it cannot be recovered, you can choose to send only the comments and original positions (the mobile preview limit is 8 megapixels).
 
 #### Send to several agents at once
 
@@ -88,13 +92,13 @@ Draw on PDFs, Word, PowerPoint, still images, HTML, Markdown, 3D models and a pa
 | Steady a shaky line | Raise **Smoothing**. 0 does no steadying and 100 is the smoothest. It starts at 40. Finished strokes do not change. |
 | Change the color | Select **Color** in the center to open the color ring. Colors run from dark inside to pale outside, with black, grays, white and pastels on the rim. Drag along the ring to turn it, and press a color to choose it. The small dots at the lower left and right of the wheel bring back recent colors. |
 | Circle something and comment | Choose **Draw around a target to comment** and draw around it. A comment box opens, and a number appears once you write something. Select the number to edit the comment. |
-| Erase or undo | With **Erase one stroke**, draw across a stroke to remove it. **Undo**, ⌘Z or Ctrl+Z on Windows and Linux takes back one step at a time. |
+| Erase or undo | With **Erase one stroke**, draw across a stroke to remove it. **Undo**, ⌘Z or Ctrl+Z on Windows and Linux takes back one step at a time. On touch screens, a **two-finger tap** triggers **Undo** and a **three-finger tap** triggers **Redo**. |
 | Return to selecting text or areas | Choose **Select an area or text**. |
 | Move or fold the wheel | Drag the round button or the wheel. Select the current tool again or press **Esc** to fold it. It also folds when you start drawing if it covers the file. |
 
-The tool, color, width, opacity, smoothing and position of the wheel are kept for next time. On a phone, two fingers still scroll and zoom while you draw on a PDF, still image, HTML or Markdown. Video frames do not zoom. In 3D, a second finger cancels the unfinished stroke and returns to turning the model.
+The active tool (**Pen**, **Highlighter**, **Chisel brush**, **Draw around a target to comment**, or **Erase one stroke**) plus color, width, opacity, smoothing and wheel position are remembered across sessions. Pen strokes drawn on images and PDFs sync between desktop and phone/tablet within the same conversation and can be sent together from the draft. On a phone, two fingers still scroll and zoom while you draw on a PDF, still image, HTML or Markdown. Video frames do not zoom. In 3D, a second finger cancels the unfinished stroke and returns to turning the model.
 
-The color ring clicks by default as you turn it. Turn the sound off in **Settings → Appearance → Pen wheel sound** on a computer, or in **•••** → **Pen wheel sound** above the conversation on a phone. It stays silent during dictation, calls and reading aloud.
+The color ring clicks by default as you turn it. Turn the sound off in **Settings → Appearance → Pen wheel sound** on a computer, or in **⋯** → **Settings** → **Pen** → **Pen wheel sound** from Home on a phone or iPad. It stays silent during dictation, calls and reading aloud.
 
 For HTML, Markdown and 3D, the pen freezes what is on screen when you start. To mark another part, choose **Select an area or text**, move there and start again. If you see **Could not capture this view.**, use regular comments.
 

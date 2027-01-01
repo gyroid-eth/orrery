@@ -14,9 +14,11 @@ Move a running agent to another model or provider (Claude Code, Codex, Antigravi
    - The model name in the conversation header (`Switch model`)
    - The model name in an **Agents** list or **Mini Graph** detail card
    - **`Switch model`** next to `Usage limit reached` above the composer when quota runs out
-2. The New agent model picker opens on the current provider, model, and effort. Pick a target and click **`Use`**.
-3. A **`Next`** preview row appears above the composer showing how many messages will carry over (`All N messages go to …` or `Last N of M messages go to …`) and any changes to approvals, sandbox, or tools. Click the undo button (`Keep <current model>`) to cancel.
-4. Send your next message to switch (send empty to continue from where the agent stopped). While switching, the row shows `Switching to <model>, 0:00`. When the agent is idle, expect the reply about 10 to 30 seconds after you send, depending on the computer and the model.
+2. The New agent model picker opens on the current provider, model, and effort. On this computer, when the same conversation route can be reopened (Telemetry API 86+ with `reconfigure_v1`), a collapsible permissions panel below the list also lets you adjust **Access** (`Standard` / `Auto review` / `Full access`, or `Workspace` on dsh), **Browser** (`Off` / `Temporary` / `Personal` / `Ego`), and **Screen** (`Off` / `View` / `Control`).
+3. Choose the destination and press the action button:
+   - **Model switch only (legacy route)**: Click **`Use`** to display the **`Next`** preview row above the composer showing how many messages will carry over (`All N messages go to …` or `Last N of M messages go to …`) and any changes to approvals, sandbox, or tools. Click the undo button (`Keep <current model>`) to cancel.
+   - **Reconfigure or resume on the same conversation**: When no permission expands, click **`Restart once`** (or **`Resume`** when stopped). When a permission expands, click **`Review changes`** to inspect the before/after summary, then choose **`Restart once`** / **`Resume`** (or **`Cancel`**).
+4. When the `Next` preview row is shown, send your next message to switch (send empty to continue from where the agent stopped). While switching, the row shows `Switching to <model>, 0:00`. When the agent is idle, expect the reply about 10 to 30 seconds after you send, depending on the computer and the model.
 
 ## Switch on your phone
 
@@ -24,7 +26,7 @@ Requires **Phone access** and **Send from phone** in Cockpit **Settings → Phon
 
 1. Open a running agent in the phone Reader and tap the model line under the heading to open the detail sheet.
 2. Tap the model button (`›`, `Switch model`)—or tap **`Switch model`** next to `Usage limit reached` above the composer when quota runs out.
-3. Choose the target model and effort, then tap **`Use`** to display the **`Next`** preview row above the composer (tap `↩` [`Keep <current model>`] to cancel).
+3. Choose the target model and effort, then tap **`Use`** to display the **`Next`** preview row above the composer (tap `↩` [`Keep <current model>`] to cancel). When changing permissions on mobile, the screen row is labeled **`Computer use`**, `dsh` also shows **`Standard`**, and the confirmation button reads **`Apply changes`**.
 4. Send your next message to switch (send empty to continue from where it stopped).
 
 <img src="../images/guides/switch-model-phone.en.gif" width="300" alt="In the phone Reader, pick another provider from the model line under the heading, check the Next preview, and send to see the new model continue beneath the earlier conversation">
@@ -33,7 +35,8 @@ Requires **Phone access** and **Send from phone** in Cockpit **Settings → Phon
 
 ## Common situations
 
-- **When usage limits are reached**: `Usage limit reached` and **`Switch model`** appear above the composer. You can switch directly to another model or provider without exiting first (switching from an agent that hit a live usage limit has not yet been confirmed).
+- **When usage limits are reached or approaching**: `Usage limit reached` and **`Switch model`** appear above the composer. You can switch to another model or provider with your next send even while the usage-limit menu remains open (if a confirmation prompt is active, send again after confirming to start the switch). You can dismiss Antigravity's usage-limit menu and Codex's `Approaching rate limits` reminder with **`Close`** without changing models or future reminder settings (use the terminal for purchases or other menu options).
+- **When the parent computer is offline**: For a remote agent whose parent lineage is already recorded and matched to existing Mail, you can still switch models while its parent computer is unreachable (switches are still refused if the parent computer responds and reports the parent missing, retired, or different).
 - **Sending while the agent is replying**: If you send while the `Next` preview is active and the agent is busy, the row changes to `After this reply, …`. ORRERY lets the current reply finish without interrupting it and switches automatically afterward. Clicking `Keep <current model>` before the switch starts puts your message back in the draft.
 - **If the switch fails**: If launching the new model fails, or the agent closes right after opening, ORRERY leaves the earlier record untouched, reopens the original conversation, and keeps your text. If it cannot reopen, it asks you to Resume. If it says your message may not have arrived, check the conversation before sending again. If the page reloads mid-switch, your draft returns too. Check the terminal or Reader before sending again to avoid duplicates.
 - **Demo mode**: Demo hides configured words on screen only. Switching works the same way while Demo is on.
@@ -72,7 +75,7 @@ Switching an agent that had approvals, a sandbox, or both onto `dsh` automatical
 
 | Agent | Behavior |
 | --- | --- |
-| **Stopped agents** | Cannot switch from the screens. Use `agentstack-resume <name> --model <model>` for another model on the same harness, and add `--provider <provider>` for another provider (plus `--harness` for dsh and Hermes) |
+| **Stopped agents** | On this computer, stopped (`gone` / `retired`) agents with `reconfigure_v1` support and a verified conversation can be resumed from the model sheet with **`Resume`** (changing model, effort, or permissions). Otherwise use `agentstack-resume <name> --model <model>` for another model on the same harness, and add `--provider <provider>` for another provider (plus `--harness` for dsh and Hermes) |
 | **Persistent agents (`persistent`) & terminal-less agents** | Cannot switch (including external Hermes gateways outside `tmux`) |
 | **Agents without a verified record or Mail registration** | Cannot switch (refused with `No verified conversation` or similar) |
 | **Agents with a half-written message in the terminal** | Refused without closing. Send or clear that text first |

@@ -32,8 +32,8 @@
 | 作業中の agent に返事を待たず軌道修正を送る（Steer） | [作業中の割込指示（Steer）](steer.md) |
 | 子 agent に仕事を委任してチームで動かす | [agent に仕事を分ける](delegation.md) |
 | 複数 agent の同時編集による衝突を防ぐ（File Reservations） | [ファイル予約（File Reservations）](file-reservations.md) |
-| Reader で会話・表・参照ファイルを読みやすく見る | [Reader で作業と参照ファイルを見る](read-a-file.md) |
-| 届いた ORRERY Mail を開いてやり取りを追う | [届いた ORRERY Mail を読む](read-mail.md) |
+| Reader で会話・表・参照ファイルを見る、貼ったスクショや資料に書き込む | [Reader で作業と参照ファイルを見る](read-a-file.md) |
+| 届いた ORRERY Mail を開く・Mini Graph 下の Worktrees で枝と担当を見る | [届いた ORRERY Mail を読む](read-mail.md) · [Worktrees タブ](usage.md#mini-orrery) |
 | Mini Graph で権限・Effort・モデルを切り替え、会話を保って続ける | [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md) · [Effort を途中で変える](usage.md#effort-を途中で変える) · [会話の途中でモデルやプロバイダーを替える](switch-model.md) |
 | 過去の 5 ハーネスの会話を横断して探す | [過去の会話を探す `orrery-find`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.md#過去の会話を探す-orrery-find) |
 | 利用枠（5h / 7d）の残りとリセット時刻を見る | [利用枠の残りとリセット時刻を見る](check-usage.md) |

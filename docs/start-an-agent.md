@@ -8,6 +8,10 @@
 
 科学者の肖像を選ぶと名前が決まり、形容詞は変えられます。OpenCode Go・DeepSeek・Local LLM は[接続の初回設定](native-setup.md)を済ませ、**Harness** で dsh または Hermes を選びます。2 台以上のコンピューターをつないでいるときは、起動するコンピューターも選べます（既定は **This machine**）。Antigravity のように effort の指定が必須の model では、Telemetry の既定の effort が選ばれた状態で開きます。Telemetry の dashboard から起動するときは、Telemetry の **NEW AGENT** を使います。
 
+## フォルダーと Worktree を選ぶ
+
+対応する起動先では、**Folder** で Git リポジトリを選ぶと **Worktrees** を確認できます。既存の作業場所と担当者を見て **Join** で合流するか、**Use worktree** でそのまま使うか、選んだベース（**Base branch**）から **Create worktree** で新しい作業場所を作れます。通常のフォルダーを使うときは **Use this folder**、Git リポジトリの worktree 選択画面から直接起動するときは **Use this directory** を選びます。スマホの **New agent** でも同じように **New worktree** / **Join** とフォルダー直接指定を選べます（起動先フォルダーを絞っているコンピューターでも管理用フォルダーに新しい worktree を作れます）。
+
 ## 確認なしで実行を許可する
 
 **Full access** をオンにすると、その agent は操作ごとに確認を求めずに作業できます。**New agent** から自分で単独の agent を起動するときだけ使えます。設定はその 1 回限りで、次の起動時はオフに戻ります。子 agent やモデルの切り替え（Switch）には引き継がれません。同じ会話と確認できた再開時は、設定が維持されます。

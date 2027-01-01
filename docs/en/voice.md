@@ -138,6 +138,12 @@ Switching computers ends the current voice session. Each browser remembers its s
 4. You can keep talking during **Thinking**, and you can also send typed text or attached images during a call (replies to those are read aloud too). Tap the agent’s face (`Interrupt playback`) to stop a spoken reply, or speak over it when echo cancellation is active (tapping the face to interrupt during a call has not yet been confirmed on a physical phone). Multi-part replies are read in full, in order. Tap **`End call`** to hang up.
 5. Converse keeps the screen on. Switching apps, turning the screen off, or briefly losing the connection shows **`Reconnecting`**; if a manual resume is needed, it shows **`Tap to continue`**, and tapping the agent’s face (**`Continue call`**) once resumes the call. Unexpected stops play a short tone/vibration and show **`Call ended`** with the reason. Unplugging headphones on Android pauses the call with **`Headset disconnected`**; tap the agent’s face to continue (confirmed on a physical phone in the [Android app](android.md), not yet in Chrome). Dictation ends when you leave the page.
 
+You can also change **Language** (`Auto` / `日本語` / `English`), **Interruption sensitivity** (`Low` / `Std` / `High`), and **Scientist voices** from Home **⋯** → **Settings** → **Voice**. During a call while the agent is working, spoken lines wait in order until the turn finishes; if you hang up while they are waiting, they append to your draft for the same agent.
+
+## Dictate replies on desktop stickers
+
+On both Mac and Windows desktop sticker cards, click the microphone (**`Dictate reply`**) beside the reply box to dictate your answer. Click again to finish (**`Stop dictation`** on Mac, **`Finish dictation`** on Windows); to discard, click **×** (**`Cancel dictation`**) on Mac or **`Cancel`** on Windows. Closing or folding a card mid-recording prompts to confirm (`Keep your voice reply?` on Mac, `Keep recording?` on Windows), with **`Stop and keep draft`** to keep the transcript. Dictation uses Cockpit's voice backend (showing `Voice unavailable. Check Cockpit.` when unavailable) and respects Demo mode masking.
+
 ## Troubleshooting
 
 | Message or symptom | What to do |
