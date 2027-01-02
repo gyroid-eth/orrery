@@ -1175,7 +1175,7 @@
         if(margins)margins.hidden=!!viewer;
         session.voice=controls.open();
         if(!button)session.book=voice.bookmark();
-        reading={owner:button?.classList.contains('read-reply')?button:play?host:scroll,stop,active:true};
+        reading={owner:play?host:scroll,stop,active:true};
         button?.reading(passage);
         if(!bar.isConnected)body.after(bar);
         bar.hidden=false;pressed(true);

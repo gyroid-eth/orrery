@@ -52,8 +52,10 @@ def test_read_reply(cockpit):
     assert js("readSignal.aborted && speak.title==='Read reply'")
     js("speak.click()")
     wait("!readSignal.aborted")
-    js("conversationView.close()")
+    js("row('reply').scrollIntoView({block:'start'})")
     assert js("!readSignal.aborted")
+    js("conversationView.close()")
+    assert js("readSignal.aborted")
 
 
 def test_copy_gives_the_recorded_markdown_and_says_so(cockpit):  # noqa: F811
