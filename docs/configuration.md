@@ -69,7 +69,7 @@ Finder から起動する desktop app と Python backend が同じ file を読�
 
 **Send from phone**を切り替えると、このbackendのadapterがその場で切り替わり（再起動なし）、上の`enable_mobile_terminal`も同じ値に書き換えます。ほかのkeyはそのまま残します。fileがJSONとして読めないときは書き換えず、その実行中だけ切り替えます。terminalで`agentstack-mobile off`などを実行した場合は、次にSettingsを開いたときにadapterと`enable_mobile_terminal`が揃います。ただし、手で起動したreaderが8781で動いている間（節に**MANUAL**と出る）と、Settingsを一度も使っていない間は、今までどおり`enable_mobile_terminal`の値のまま変えません。手で起動したreaderでTerminalを使っている人は、更新しても何も変わりません。
 
-**Demo mode** のままでも、**Phone** で初回設定と持ち主・接続先の変更ができます。Tailscale のログイン名、スマホで開くアドレス、Serve の URL、入力した文字は隠れます。Telemetryが無いときは、節に「agentstack-mobile was not found」と出ます。手順と制限は[Telemetryのスマホ手順](mobile.md#cockpitのsettingsからオンにする)を参照してください。
+**Demo mode** のままでも **Phone** の初回設定と変更ができます（[デモモード](#デモモード)）。Telemetryが無いときは「agentstack-mobile was not found」と出ます。手順と制限は[Telemetryのスマホ手順](mobile.md#cockpitのsettingsからオンにする)を参照してください。
 
 ### Desktop app の environment
 
@@ -208,13 +208,9 @@ prompt composer は browser `localStorage` に draft と最大50件の送信履�
 - mail rail と terminal を表示したまま画面共有しない
 - 画面共有や録画では、デモモードを使う
 
-デモモード（Settings の Demo mode、または URL の `?demo=1`。`?demo=0` はそのページだけ切る）は、画面に出るユーザー名と機体名を同じ文字数の `*` で伏せます。伏せるのは、home の path の中のユーザー名（`/Users/<名前>`、`/home/<名前>`、`C:\Users\<名前>`）、`<名前>@` の形、単語として出る機体名です。名前は backend の `GET /telemetry/identity` が `$HOME`・login 名・機体名（WSL では Windows のユーザー名も）から返し、推測はしません。ほかの単語の一部としての名前や、本文に書かれた人の名前は伏せません。伏せるのは表示だけで、agent・記録・Mail の中身は変わらず、ターミナルの path と URL のクリックとコピーは本当の値で動きます。入力欄は本当の値を持ったまま、伏せた文字を重ねて表示します（送る内容・編集・コピーは本当の値）。名前が分かるまでは画面を出さず、backend が名前を返せないときは、画面を隠したまま理由と Retry を表示します（実名の画面に切り替えるには「Open without demo mode」を選ぶ）。Settings の switch は browser の `localStorage` に保存されます。
+### デモモード
 
-ほかに伏せたい語（Mail の本文に書かれた人の名前、案件の名前など）は、Settings の「Also mask these words」に `,` 区切りで足します（browser の `localStorage` に保存）。足した語もユーザー名と同じように、同じ幅の `*` で、ターミナルの中身まで伏せ、クリックとコピーは本当の値に戻ります。英数字の語は、大文字小文字を区別せず、単語として出たときだけ伏せます（`Kobo` は `kobold` の中では伏せない）。日本語など、それ以外の文字を含む語は、単語の区切りが無いので、どこに出ても伏せます（`ミラノ` を足すと `ミラノさん` の `ミラノ` も伏せる）。1 文字の語は無視します。1 ページだけなら URL の `?mask=語,語` でも渡せますが、URL は履歴や共有に残るので、Settings の欄を使ってください。
-
-**Hide URLs and file paths** を選ぶと、Demo mode 中に URL を `[URL]`、`file://` や絶対パス、`~/`、Windows のパスを `[path]` と表示します。ターミナルは `<>` と `[]` を使い、リンク・選択用に元のセル位置を保ちます。設定は cockpit を開いているブラウザーに保存します。空白を含むパスを文章に書く場合は、引用符やバッククォートで囲むと範囲が明確になります。
-
-更新済みのスマホreaderは、デスクトップで有効にしたDemo modeと追加の伏せる語へ自動で追従します。URL とパスの設定は cockpit 専用です。Settingsのスイッチを切るとスマホ側も解除します。デスクトップを閉じても最後の明示状態を保持し、通常のオフ画面を別に開いただけでは解除しません。URLの `?demo=0` は従来どおりそのページだけに効きます。共有するのは表示設定とマスクに必要な名前だけで、入力文や履歴は共有しません。スマホの文章・添付は開いたまま保持し、コピーと送信は元の値を使います。両方を更新したうえで、Demo中のデスクトップとスマホを一度再読み込みしてください。
+画面共有や録画では、Settings の **Demo mode**（または URL の `?demo=1`、`?demo=0` でそのページだけオフ）を使います。**Also mask these words** に `,` 区切りで足した語とユーザー名・機体名（および **Hide URLs and file paths** をオンにしたときの URL・ファイルパス）だけを画面上で伏せます。エージェント名・顔・画像・ボタンはそのまま表示・操作でき、クリックとコピーは元の値を使います。スマホもデスクトップの設定に自動で追従します（URL・パスの置き換えは cockpit のみ）。
 
 保存先と削除後に残る状態は[インストールの「データの置き場所とアンインストール」](install.md#データの置き場所とアンインストール)も参照してください。
 

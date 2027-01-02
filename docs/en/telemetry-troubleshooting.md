@@ -17,7 +17,7 @@ The dashboard treats a correct JSON response from `/api/version` as canonical ev
 
 ## Cockpit backend updates
 
-While open, the Mac and Windows ORRERY apps detect checkout updates and restart the cockpit backend after sends, exits, and permission restarts finish. Agent sessions continue running in tmux. After reconnecting, the cockpit briefly shows `Backend updated to …`.
+While open, the Mac and Windows ORRERY apps detect checkout updates and restart the cockpit backend after sends, exits, and permission restarts finish. Agent sessions continue running in tmux. See [Troubleshooting](troubleshooting.md#update-notice) for the reload notice.
 
 The app attempts each target commit automatically once. If it fails, the notice shows the reason and offers **Restart backend**. If the previous backend cannot report when cockpit operations finish, let them finish and restart it once using its original launcher. Subsequent updates are automatic with a compatible app and backend installed.
 

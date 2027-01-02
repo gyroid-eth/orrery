@@ -108,6 +108,8 @@ These are invented synthetic voices. They do not reproduce the real scientists. 
 
 ## Listen to a PDF, Markdown or HTML file
 
+To hear a full assistant reply aloud, press **`Read reply`** next to **`Copy reply`** (it switches to **`Stop reading`** while playing, and closing the conversation on PC stops reading).
+
 In Reader, open the file and choose **Read aloud**. Select an installed voice in the playback bar to change the reading voice independently of Converse. PDF and Markdown resume at the last sentence. Use the arrow to return to the start.
 
 Changing voices restarts the current sentence in the new voice. If the connection drops, playback continues through the audio already prepared and resumes when the connection returns.

@@ -108,12 +108,11 @@ You can keep 3D measurements and sections on screen while you draw. The lines an
 
 ![Drag along the bar below a video to select a range, then extend its end by 0.1 s at a time. Press + and write a comment, and its number appears above the bar](../images/guides/video-range.en.gif)
 
-1. Drag along the bar below the video to select a range. A single press moves to that time.
-2. You can also press the current time, once for **Set range start** and again for **Set range end**.
-3. Select the start or end time, then use **‹** and **›** to move it by 0.1 s. **↻** repeats the selection and **×** clears it.
-4. Select **+** to comment on the range. To point to a place as well, use the pencil to box it. The place and the range are sent together.
+1. Play with **▶** (**`Play`** / **`Pause`**) below the video, then press **`↦  From here`** at the start and **`To here  ↤`** at the end to mark a range.
+2. Once marked, drag the **‹** (**`Start`**) and **›** (**`End (exclusive)`**) handles to adjust it. Hold briefly for `0.1s` fine adjustment (or use the Left/Right arrow keys for `0.1s` steps).
+3. Write in the comment box (`Add a comment…`) and press **`Add note`** (pin). Use the pencil (**`Add notes`**) to box a place on the frame and send the place and range together. While drawing, touch drags on the strip still pick a range. When an action cannot proceed, the reason is shown (such as `Choose To here first.`).
 
-Playback speed only affects viewing and is not sent. For volume and full screen, choose **Audio / full screen…** in the speed list.
+**`Playback speed (view only)`** affects viewing only and is not sent. For volume and full screen, choose **`Audio / full screen…`** (or **`Hide video controls`**) in the speed list.
 
 ### Measure a 3D model
 

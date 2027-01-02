@@ -10,7 +10,7 @@ Choose a scientist’s portrait to set the name. You can change the adjective. F
 
 ## Choose a folder or worktree
 
-On supported destinations, picking a Git repository in **Folder** lets you inspect **Worktrees**. Review existing checkouts and owners to choose **Join** or **Use worktree**, or pick a **Base branch** and choose **Create worktree** for a new checkout. Choose **Use this folder** to launch in a regular folder, or **Use this directory** to launch directly in the repository folder from the worktree picker. Mobile **New agent** offers the same **New worktree** / **Join** choices alongside direct folder selection (including creating managed worktrees on machines that restrict launch folders).
+A worktree is another working folder created from the same Git repository on its own branch, so multiple agents can work at once without overwriting each other's files. On supported destinations, choosing a Git repository shows **Worktrees** with existing worktrees and active agents so you can pick **Join** (join that worktree), **Use worktree** (use that worktree as is), or **Create worktree** (choose a **Base branch** to create a new worktree and branch). Choose **Use this folder** for a regular folder, or **Use this directory** to start directly in the selected folder. Mobile **New agent** offers the same **New worktree** / **Join** choices alongside direct folder selection (including creating managed worktrees on machines that restrict launch folders).
 
 ## Allow an agent to work without approval prompts
 

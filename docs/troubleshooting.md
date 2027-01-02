@@ -221,6 +221,10 @@ bridge/.venv/bin/python bridge/backend_lifecycle.py status 8791 '{"runtime_mode"
 
 この版の確認は ORRERY.app の窓の中で動くため、画面を閉じている間や表示が止まっている間は timer ごと止まり、画面を開くと走ります。ほかのコンピューターの cockpit からだけ使っていて、そのコンピューターの画面を閉じたままにしている場合は、checkout を切り替えただけでは更新されません。その場合は、そのコンピューターの画面を一度開いて確認を走らせるか、backend を起こし直してください（[backend が起動しない](#backend-が起動しない)）。
 
+### 画面の更新案内
+
+更新されると上に **`ORRERY was updated`** の知らせが出ます。**`Reload`** を押すと、下書きと開いているタブを保存して開き直します（閉じるなら **×**）。送信中・音声入力中・Converse 中・添付や引用が残っている間は、終わるまで待つよう理由が出ます。
+
 記録: 自動で試した更新が終わると、`~/.local/state/orrery/backend-updates.jsonl`（`XDG_STATE_HOME` を設定していれば `$XDG_STATE_HOME/orrery/`）に 1 行残ります。`old_sha`・`target_sha`・`new_sha` で版の移り変わり、`error` で失敗の理由が分かります。
 
 ## roster は見えるが terminal が一切開かない

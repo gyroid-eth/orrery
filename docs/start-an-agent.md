@@ -10,7 +10,7 @@
 
 ## フォルダーと Worktree を選ぶ
 
-対応する起動先では、**Folder** で Git リポジトリを選ぶと **Worktrees** を確認できます。既存の作業場所と担当者を見て **Join** で合流するか、**Use worktree** でそのまま使うか、選んだベース（**Base branch**）から **Create worktree** で新しい作業場所を作れます。通常のフォルダーを使うときは **Use this folder**、Git リポジトリの worktree 選択画面から直接起動するときは **Use this directory** を選びます。スマホの **New agent** でも同じように **New worktree** / **Join** とフォルダー直接指定を選べます（起動先フォルダーを絞っているコンピューターでも管理用フォルダーに新しい worktree を作れます）。
+worktree は、同じ Git リポジトリから作るもう 1 つの作業フォルダーです。branch は別になり、複数のエージェントが同時に作業しても互いのファイルを上書きしません。対応する起動先で Git リポジトリを選ぶと、**Worktrees** で既存の worktree と担当エージェントを確認し、**Join**（同じ worktree に合流）、**Use worktree**（その worktree をそのまま使う）、または **Create worktree**（**Base branch** を選んで新しい worktree と branch を作る）を選べます。通常のフォルダーを使うときは **Use this folder**、選んだフォルダーでそのまま始めるときは **Use this directory** を選びます。スマホの **New agent** でも同じように **New worktree** / **Join** とフォルダー直接指定を選べます（起動先フォルダーを絞っているコンピューターでも管理用フォルダーに新しい worktree を作れます）。
 
 ## 確認なしで実行を許可する
 
