@@ -135,7 +135,9 @@ def test_demo_mail_and_worktrees_keep_their_controls(tour_browser):
     for work in ('false', 'true'):
         if work == 'true':
             js("railWork.click()")
-            assert wait(js, "railJobs.firstChild?.contentDocument?.__orreryDemoObserved")
+            # The blank page before the real one is observed too.
+            assert wait(js, """(()=>{const doc=railJobs.firstChild?.contentDocument;
+                return !!doc?.__orreryDemoObserved&&doc.URL.includes('worktrees.html')&&doc.readyState==='complete'})()""")
             js("""const job=railJobs.firstChild.contentDocument.createElement('button');
                 job.textContent='Orchid tree';railJobs.firstChild.contentDocument.body.append(job)""")
         before = js(f"railState(false,{work})")
