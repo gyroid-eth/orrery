@@ -33,14 +33,48 @@ const localInventory = (() => {
     }
     return data;
   }
+  const titleOf = model => model.name || model.id;
+  const approx = s => Number.isFinite(s) && s > 0 ? (s >= 60 ? 'about ' + Math.round(s / 60) + ' min' : 'about ' + Math.round(s) + 's') : '';
+  const gpuCount = model => model.slots?.length ? model.slots.length + (model.slots.length === 1 ? ' GPU' : ' GPUs') : '';
+  const gpuList = slots => !slots?.length ? '' : slots.length === 1 ? ' on GPU ' + slots[0] : ' on GPUs ' + slots.slice(0, -1).join(', ') + ' and ' + slots.at(-1);
   function reviewPanel(server, model, place) {
     const plan = model.review;
-    const title = (plan.operation === 'load' ? 'Load ' : 'Unload ') + model.id + ' on ' + place;
+    const isSetup = Boolean(plan.estimate || plan.note || plan.stop_notes?.length);
+    if (isSetup) {
+      let stops = 'Affected models unknown.';
+      if (plan.drops) {
+        if (!plan.drops.length) stops = 'No models removed.';
+        else {
+          const items = plan.drops.map(id => server.models.find(m => m.id === id)).filter(Boolean);
+          const labels = plan.drops.map(id => {
+            const m = server.models.find(x => x.id === id);
+            return esc(m ? titleOf(m) : id);
+          });
+          const slots = [...new Set(items.flatMap(m => m.slots || []))].sort((a, b) => a - b);
+          const wait = items.flatMap(m => m.users.map(u => esc(u.name) + ' · ' + esc(u.state)));
+          stops = `Stops ${labels.join(', ')}${esc(gpuList(slots))}${wait.length ? ' (' + wait.join(', ') + ')' : ''}`;
+        }
+      } else if (plan.drops_unknown && plan.waiting?.length) {
+        stops = `Affected models unknown. (${plan.waiting.map(n => esc(n) + ' · waiting').join(', ')})`;
+      }
+      const warns = [...(plan.stop_notes || []).map(n => n.text), plan.note].filter(Boolean).map(esc);
+      const timing = [plan.estimate && 'About ' + approx(plan.estimate).replace(/^about /, ''),
+        plan.previous > 0 && (plan.estimate ? 'last ' + plan.previous + 's' : 'Last time · ' + plan.previous + 's')].filter(Boolean).join(' · ');
+      return `<div class="inventory-review">
+        <div>${stops}</div>
+        ${warns.length ? '<div class="inventory-warn">' + warns.join(' ') + '</div>' : ''}
+        ${timing ? '<div>' + esc(timing) + '</div>' : ''}
+        ${plan.blocked ? '<strong>' + esc(plan.blocked) + '</strong>' : ''}
+        <footer><button class="oc-btn oc-btn--quiet oc-btn--auto" data-model-back>Back</button>
+        ${plan.blocked ? '' : '<button class="oc-btn oc-btn--primary oc-btn--auto" data-model-confirm>Confirm</button>'}</footer>
+      </div>`;
+    }
+    const title = (plan.operation === 'load' ? 'Load ' : 'Unload ') + titleOf(model) + ' on ' + place;
     const lines = plan.drops?.map(id => {
       const item = server.models.find(m => m.id === id);
       const names = item.users.map(u => esc(u.name)+' · '+esc(u.state));
       const slots = item.slots?.length ? ' · GPU ' + esc(item.slots.join(', ')) : '';
-      return `<div>Unload ${esc(id)}${slots}</div>${names.map(n=>'<div>'+n+'</div>').join('')}`;
+      return `<div>Unload ${esc(titleOf(item))}${slots}</div>${names.map(n=>'<div>'+n+'</div>').join('')}`;
     });
     const waiting = plan.drops_unknown && plan.waiting?.length
       ? plan.waiting.map(name => '<div>'+esc(name)+' · waiting</div>').join('') : '';
@@ -92,9 +126,14 @@ const localInventory = (() => {
       : machine.op) : null;
     const opLabels = { checking: 'Checking activity', load: 'Loading', unload: 'Unloading', verifying: 'Checking result' };
     const modelName = name => name ? esc(name)+' · ' : '';
-    const details = (shownJob?.differences || []).map(d =>
-      `<br>${modelName(d.model)}${esc(d.reason)}`).join('');
-    const progress = shownJob ? `<p class="machine-resources-note" role="status">${busy ? loadingOrbit : ''}${jobHost}${modelName(shownJob.model)}${esc(shownJob.message)}${busy ? ' · '+esc(shownJob.elapsed)+'s' : ''}${details}</p>` : '';
+    const details = (shownJob?.differences || []).map(d => {
+      const dm = targetServer?.models?.find(m => m.id === d.model);
+      return `<br>${modelName(dm ? titleOf(dm) : d.model)}${esc(d.reason)}`;
+    }).join('');
+    const targetModel = targetServer?.models?.find(m => m.id === shownJob?.model);
+    const jobLabel = targetModel ? titleOf(targetModel) : shownJob?.model;
+    const stCls = busy ? ' inventory-status-active' : shownJob?.phase === 'error' ? ' inventory-status-error' : '';
+    const progress = shownJob ? `<p class="machine-resources-note${stCls}" role="status">${busy ? loadingOrbit : ''}${jobHost}${modelName(jobLabel)}${esc(shownJob.message)}${busy ? ' · '+esc(shownJob.elapsed)+'s' : ''}${details}</p>` : '';
     if (data?.failed) return progress+`<p class="machine-resources-note">${peerHost}Local models unknown</p>`;
     if (!data?.inventory?.length) return progress;
     const names = data.inventory.map(s => s.label || s.provider);
@@ -102,41 +141,50 @@ const localInventory = (() => {
     const sections = data.inventory.map((server, i) => {
       const siblings = data.inventory.filter((_, j) => names[j] === names[i]);
       const index = new Set(siblings.map(s => s.url_index)).size === siblings.length ? server.url_index : siblings.indexOf(server);
-      const name = names[i] + (siblings.length > 1 ? ' · ' + (index + 1) : '');
+      const name = names[i] + (siblings.length > 1 ? ' · ' + (index + 1) : '') + (server.gpu_label ? ' · ' + server.gpu_label : '');
       const place = name + (machine.key ? ' · via ' + machine.name : '');
       const rows = [], unknown = [], idle = [];
       const gpus = server.gpus || [], assigned = new Set();
       const onActiveServer = active?.provider === server.provider && active?.url_index === server.url_index;
       const keepIdle = onActiveServer && server.unavailable && machine.op?.provider === server.provider && machine.op?.url_index === server.url_index;
       for (const model of server.models) {
-        const name = esc(model.id);
+        const displayName = esc(titleOf(model));
         const isTarget = Boolean(onActiveServer && model.id === active.model);
         const showPhase = (isTarget && model.phase !== 'loading') ? 'active'
           : (keepIdle && model.phase === 'unknown' && machine.op.idle.has(model.id)) ? 'idle'
           : model.phase;
         const users = model.users.map(u => u.name + ' · ' + u.state);
+        const gpuMeta = (!gpus.length || (showPhase === 'idle' && !isTarget)) ? gpuCount(model) : '', estMeta = approx(model.estimate);
         const phaseText = showPhase === 'active'
-          ? [(opLabels[running?.phase] || 'Checking activity') + (Number.isFinite(running?.elapsed) ? ' ' + Math.floor(running.elapsed) + 's' : ''), ...users].join(' · ')
+          ? ((gpuMeta || estMeta) ? [gpuMeta, estMeta].filter(Boolean).join(' · ')
+            : [(opLabels[running?.phase] || 'Checking activity') + (Number.isFinite(running?.elapsed) ? ' ' + Math.floor(running.elapsed) + 's' : ''), ...users].join(' · '))
+          : showPhase === 'ready' && (gpuMeta || estMeta)
+            ? ['Ready', gpuMeta, estMeta, ...users].filter(Boolean).join(' · ')
+          : showPhase === 'idle' && (gpuMeta || estMeta)
+            ? [gpuMeta, estMeta, ...users].filter(Boolean).join(' · ')
           : summary({ ...model, phase: showPhase }, false);
         // Idle rows already sit under “Not loaded”. Reuse that line for the missing action.
         const unsupported = showPhase === 'idle' && !busy && !model.review &&
           model.no_action_reason === 'manual_load_unsupported';
-        const state = esc(unsupported ? ['Manual load unsupported', ...users].join(' · ') : phaseText);
-        const slots = showPhase === 'idle' ? [] : [...new Set(model.slots)];
+        const blockedNote = !model.review?.token && model.review?.blocked ? model.review.blocked : '';
+        const state = esc(unsupported ? ['Manual load unsupported', ...users].join(' · ')
+          : blockedNote ? [phaseText, blockedNote].filter(Boolean).join(' · ') : phaseText);
+        const slots = showPhase === 'idle' || !gpus.length ? [] : [...new Set(model.slots)].filter(n => gpus[n]);
         const readings = slots.map(n => {
           assigned.add(n);
           return gpuReading(gpus[n], n);
         }).join('');
-        const orbit = (showPhase === 'loading' || showPhase === 'active') ? loadingOrbit : '';
-        const plan = !busy && model.review;
+        const orbit = (!(isTarget && (gpuMeta || estMeta)) && (showPhase === 'loading' || showPhase === 'active')) ? loadingOrbit : '';
+        const plan = model.review?.token ? model.review : null;
         const id = JSON.stringify([i, server.provider, model.url_index, model.id, plan]);
-        if (plan && machine.review === id) reviewing = true;
-        const action = plan ? `<button class="oc-btn oc-btn--standard oc-btn--auto" data-model-review="${esc(id)}">${plan.operation === 'load' ? 'Load' : 'Unload'}</button>` : '';
+        if (plan && !busy && machine.review === id) reviewing = true;
+        const action = !isTarget && plan ? `<button class="oc-btn oc-btn--standard oc-btn--auto" data-model-review="${esc(id)}"${busy ? ' disabled aria-disabled="true"' : ''}>${plan.operation === 'load' ? 'Load' : 'Unload'}</button>` : '';
+        const readyCls = (showPhase === 'ready' && (gpuMeta || estMeta)) || model.users.length ? ' class="inventory-users"' : '';
         (showPhase === 'idle' ? idle : showPhase === 'unknown' ? unknown : rows).push(
-          `<div class="inventory-row"><div><strong>${name}</strong>
-            <div${model.users.length ? ' class="inventory-users"' : ''}>${orbit}${state}</div></div>
+          `<div class="inventory-row"><div><strong>${displayName}</strong>
+            <div${readyCls}>${orbit}${state}</div></div>
             ${readings ? '<div class="inventory-readings">'+readings+'</div>' : ''}${action}</div>` +
-          (plan && machine.review === id ? reviewPanel(server, model, place) : ''));
+          (plan && !busy && machine.review === id ? reviewPanel(server, model, place) : ''));
       }
       // Keep unassigned GPUs separate. A server may report usage without a model-to-slot mapping.
       const metrics = gpus.map((gpu, n) => assigned.has(n) ? '' :
