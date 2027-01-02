@@ -34,6 +34,22 @@ def run(script: str, **data) -> object:
     return json.loads(done.stdout)
 
 
+def test_launch_review_masks_only_the_confirmation():
+    html = (BRIDGE / "cockpit.html").read_text()
+    handler = html.split("document.getElementById('railReview').onclick=", 1)[1].split("\n};", 1)[0] + "\n}"
+    result = run("""
+        const OrreryDemo=M.create({words:['Orchid'],hosts:['test-host']});
+        const document={getElementById:()=>({hidePopover(){}})}, spawnSubmit={disabled:false};
+        const spawnModelButton={title:'Model'},spawnMachineButton={title:'test-host'},spawnDirButton={title:'Folder'};
+        const railFull=false,railPolicyWarning={hidden:true},railSpeed={checked:false},spawnTask={value:'Review Orchid'};
+        const result={};globalThis.window={confirm:text=>{result.message=text;return true}};
+        const spawnForm={requestSubmit(){result.task=spawnTask.value}};
+        eval('('+D.handler+')()');
+        console.log(JSON.stringify(result));
+    """, handler=handler)
+    assert result == {"message": "Model\n*********\nFolder\nReview ******\n\nLaunch?", "task": "Review Orchid"}
+
+
 def mask(*texts: str) -> list[str]:
     return run("console.log(JSON.stringify(D.t.map(t=>m.mask(t))))", t=list(texts))
 

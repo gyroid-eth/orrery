@@ -17641,7 +17641,8 @@ document.getElementById('railReview').onclick=()=>{
   const summary=[spawnModelButton.title,spawnMachineButton.title,spawnDirButton.title,
     railFull?'Full access':railPolicyWarning.hidden?'':railPolicyWarning.textContent,
     railSpeed.checked?'Fast':'',spawnTask.value].filter(Boolean);
-  if(window.confirm(summary.join('\\n')+'\\n\\nLaunch?'))spawnForm.requestSubmit();
+  const message=summary.join('\n')+'\n\nLaunch?';
+  if(window.confirm(OrreryDemo.mask(message)))spawnForm.requestSubmit();
 };
 function openSpawnModal({from=document.getElementById('newAgentBtn').getBoundingClientRect(),task='',restoreFocus=document.activeElement}={}){
   if(spawnOverlay.classList.contains('on'))return;

@@ -49,10 +49,10 @@ INTEGRATIONS = {
         r"demoModeToggle|demo_(?:mode|mask)\.js|url\.searchParams\.get\('demo'\)"  # Settings and sample bootstrap
         r"|OrreryDemo\.(?:storedWords|storedLocations|setWords|setLocations|reloadFor|ready|attachFrame|rowGroup)"
         r"|window\.OrreryDemo\?\.mask\(event\.agent\)"  # OS notification
+        r"|^if\(window\.confirm\(OrreryDemo\.mask\(message\)\)\)spawnForm\.requestSubmit\(\);$"  # native launch confirmation
     ),
     "bridge/conversation_document_changes.js": r"const demo=root.OrreryDemo;",  # detached revision comparison
     "bridge/conversation_find.js": r"OrreryDemo\?\.project",  # search before clipping
-    "bridge/conversation_html.js": r"OrreryDemo|data-demo",  # sandboxed HTML and source offsets
     "bridge/conversation_motion.js": (
         r"^const demo=root\.OrreryDemo\?\.on\?root\.OrreryDemo:null;$"
         r"|^if\(root\.OrreryDemo\?\.on\)root\.OrreryDemo\.maskContent"
@@ -66,6 +66,18 @@ INTEGRATIONS = {
 }
 
 
+# The sandbox has its own document and must map displayed selections back to source.
+SANDBOX_INTEGRATIONS = {
+    "const demo=root.OrreryDemo;",
+    "inner.srcdoc='<!doctype html>'+meta+'<script>('+inside.toString()+')('+Boolean(root.OrreryDemo?.on)+','+(root.OrreryInk?.raster.toString()||'null')+')</script>'+html;",
+    "input.htmlTokenEditor=!!root.OrreryDemo?.on;",
+    "const tokens=[],demo=root.OrreryDemo?.on;",
+    "const view=root.OrreryDemo.project?.(run,{includeWords:true}),end=at+old.length;",
+    "const offset=root.OrreryDemoMask.originalOffset,start=offset(at,view.ranges);",
+    "demo.observe(document.documentElement,{attributes:true,attributeFilter:['data-demo']});",
+}
+
+
 def forbidden(rel: str, line: str, function: str = "") -> bool:
     # These functions prepare data for the native sticker windows.
     if rel == "bridge/cockpit.html" and function in {"syncStickerDemo", "stickerDemoMask", "stickerDisplayRequest"}:
@@ -73,7 +85,11 @@ def forbidden(rel: str, line: str, function: str = "") -> bool:
     line = line.strip()
     if line.startswith(("//", "/*", "* ", "# ")):
         return False
-    return bool(DEMO_STATE_PATTERN.search(line) and not re.search(INTEGRATIONS.get(rel, r"(?!)"), line))
+    if not DEMO_STATE_PATTERN.search(line):
+        return False
+    if rel == "bridge/conversation_html.js":
+        return line not in SANDBOX_INTEGRATIONS
+    return not re.search(INTEGRATIONS.get(rel, r"(?!)"), line)
 
 
 GUARD_MESSAGE = (
@@ -117,6 +133,12 @@ def test_feature_checks_are_forbidden_even_in_the_shell():
     for path in ("bridge/cockpit.html", "bridge/phone_settings.js", "bridge/new.js"):
         assert forbidden(path, "if (OrreryDemo.on) image.hidden = true;")
         assert forbidden(path, "if(!OrreryDemo?.on){")
+
+
+def test_sandbox_integration_does_not_allow_feature_checks():
+    path = "bridge/conversation_html.js"
+    assert forbidden(path, "if(OrreryDemo.on) image.hidden=true;")
+    assert forbidden(path, "const demo=root.OrreryDemo; if(OrreryDemo.on) return;")
 
 
 def test_no_feature_demo_checks() -> None:
