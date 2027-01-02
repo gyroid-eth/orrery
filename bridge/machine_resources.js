@@ -169,7 +169,7 @@ const localInventory = (() => {
         const blockedNote = !model.review?.token && model.review?.blocked ? model.review.blocked : '';
         const state = esc(unsupported ? ['Manual load unsupported', ...users].join(' · ')
           : blockedNote ? [phaseText, blockedNote].filter(Boolean).join(' · ') : phaseText);
-        const slots = showPhase === 'idle' || !gpus.length ? [] : [...new Set(model.slots)].filter(n => gpus[n]);
+        const slots = showPhase === 'idle' || !gpus.length ? [] : [...new Set(model.slots)];
         const readings = slots.map(n => {
           assigned.add(n);
           return gpuReading(gpus[n], n);

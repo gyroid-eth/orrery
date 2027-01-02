@@ -49,8 +49,8 @@ def test_inventory_missing_load_reason(cockpit_origin, peer, width):
     assert 'Manual load unsupported' in rows[0]
     assert all(row.endswith('Not loaded') for row in rows[1:3])
     assert '/private' not in ''.join(rows)
-    assert 'Not loaded' in rows[3] and 'Load' in rows[3]
-    assert page.js("[...document.querySelectorAll('.inventory-row')].every(r=>r.scrollWidth<=r.clientWidth)")
+    assert 'Not loaded' in rows[3] and 'Load' not in rows[3]
+    assert page.js("[...document.querySelectorAll('.inventory-row')].every(r=>!r.querySelector('button') && r.scrollWidth<=r.clientWidth)")
 
 
 def press(page, selector):
@@ -341,15 +341,10 @@ def test_inventory(tmp_path, monkeypatch):
                   first.querySelector('.inventory-gpu').lastElementChild.textContent==='61%' &&
                   second.querySelector('.inventory-gpu').innerText.includes('—') &&
                   first.innerText.includes('NovaExplorer') && first.innerText.includes('Long-Context') &&
-                  first.querySelector('button').getBoundingClientRect().left >=
-                    first.querySelector('strong').getBoundingClientRect().right &&
+                  first.innerText.includes('Agent working.') &&
+                  !first.querySelector('button') &&
                   machineResourcesReading.scrollWidth<=machineResourcesReading.clientWidth;
             })()""")
-            press(page, '[data-model-review]')
-            page.wait("!!document.querySelector('.inventory-review')")
-            assert page.js("document.querySelector('.inventory-review strong').textContent") == 'Unload Juniper-30B-Instruct-Long-Context on Studio?'
-            assert not page.js("!!document.querySelector('[data-model-confirm]')")
-            page.click('[data-model-back]')
             page.click('details[data-idle] > summary')
             page.click('details[data-idle] [data-model-review]')
             page.wait("!!document.querySelector('[data-model-confirm]')")
