@@ -674,7 +674,10 @@ html[data-pdf-edit-chat-left]{
 /* Use the existing gap below each message, aligned with its speaker. */
 .conversation-event[data-role="assistant"][data-kind="text"],.conversation-event.conversation-human{position:relative}
 :is(.conversation-reply-copy,.conversation-message-copy){position:absolute;top:100%;height:24px;opacity:0;user-select:none;-webkit-user-select:none}
-.conversation-reply-copy{left:0}
+.conversation-reply-copy{left:0;display:flex;align-items:center;gap:6px}
+.conversation-reply-copy .read-reply{display:grid;place-items:center;width:32px;height:24px;padding:0}
+.read-reply svg{width:16px;height:16px}
+.conversation-event>.conversation-reply-copy:has(.read-reply[aria-label="Stop reading"]){opacity:1}
 .conversation-message-copy{right:0}
 .conversation-event:hover>:is(.conversation-reply-copy,.conversation-message-copy),:is(.conversation-reply-copy,.conversation-message-copy):focus-within{opacity:1}
 @media(hover:none){:is(.conversation-reply-copy,.conversation-message-copy){opacity:1}}

@@ -847,7 +847,8 @@
     function attachPlayer(shownPdf,token,body,actions,closeButton,markdown=null){
       const voice=root.OrreryPdfSpeech,speeds=voice.SPEEDS;
       // Another window in front does not end the reading.
-      const isCurrent=()=>body.isConnected&&(!actions||token===generation&&!host.hidden)&&(visible||behind);
+      const isCurrent=()=>session?.button?.classList.contains('read-reply')||
+        body.isConnected&&(!actions||token===generation&&!host.hidden)&&(visible||behind);
       // The pages are asked for with the same grant as those on screen.
       const note=()=>{
         const {media,document,target,wiki}=shownPdf().note;
@@ -1174,7 +1175,8 @@
         if(margins)margins.hidden=!!viewer;
         session.voice=controls.open();
         if(!button)session.book=voice.bookmark();
-        reading={owner:play?host:scroll,stop,active:true};
+        reading={owner:button?.classList.contains('read-reply')?button:play?host:scroll,stop,active:true};
+        button?.reading(passage);
         if(!bar.isConnected)body.after(bar);
         bar.hidden=false;pressed(true);
         if(!viewer)pdfEditView?.(true);
@@ -1202,7 +1204,11 @@
       }
       body.readSelection=(button,text)=>{
         if(session?.button===button&&button.active){close();return;}
-        openBar(voice.textViewer([{text}]),button,text);
+        if(button.classList.contains('read-reply')){
+          const doc=document.createElement('div');
+          root.OrreryConversationMarkdown.renderDocument(text,doc);
+          openBar(voice.textViewer(voice.markdownBlocks(doc).map(({text})=>({text}))),button,text);
+        }else openBar(voice.textViewer([{text}]),button,text);
       };
       if(!play)return;
       body.after(bar);
