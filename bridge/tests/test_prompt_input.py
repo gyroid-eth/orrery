@@ -687,6 +687,26 @@ def test_watcher_enters_only_the_verified_native_draft(monkeypatch, tmp_path, ha
         assert reasons == [case.get('reason', problem).replace('-', '_')]
 
 
+@pytest.mark.parametrize('scope', ['user', 'repo'])
+def test_codex_skill_agents_dirs(tmp_path, monkeypatch, scope):
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'child.codex-home'))
+    bridge = backend.SessionTmuxBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux', history_dir=tmp_path))
+    repo = tmp_path / 'sample repo'
+    cwd = repo / 'src'
+    cwd.mkdir(parents=True)
+    (repo / '.git').touch()
+    root = Path.home() if scope == 'user' else repo
+    skill = root / '.agents/skills/example'
+    skill.mkdir(parents=True)
+    (skill / 'SKILL.md').touch()
+    assert bridge.codex_skill_prompt('/example arg') == ('$example arg' if scope == 'user' else '/example arg')
+    if scope == 'repo':
+        assert bridge.codex_skill_prompt('/example arg', str(cwd)) == '$example arg'
+        (cwd / '.git').mkdir()
+        assert bridge.codex_skill_prompt('/example arg', str(cwd)) == '/example arg'
+
+
 def test_codex_skill_prefix_preserves_arguments_and_builtins(tmp_path, monkeypatch):
     monkeypatch.setenv('CODEX_HOME', str(tmp_path))
     bridge = backend.SessionTmuxBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux', history_dir=tmp_path))
@@ -738,7 +758,9 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
             before_first()
         args = shlex.split(data.decode())
         rows = []
-        if args[0] == 'display-message':
+        if args[0] == 'display-message' and args[-1] == '#{pane_current_path}':
+            rows = [str(tmp_path)]
+        elif args[0] == 'display-message':
             rows = [native_meta(stage, generation=stage.get('generation', generation))]
             metadata_reads += 1
             if next_stage is not None:
@@ -764,8 +786,9 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
     monkeypatch.setattr(bridge, '_write_master', write)
     diagnostics = {}
     monkeypatch.setenv('CODEX_HOME', str(tmp_path))
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
     if 'typed' in case:
-        skill = tmp_path / 'skills' / 'log'
+        skill = tmp_path / '.agents/skills/log'
         skill.mkdir(parents=True)
         (skill / 'SKILL.md').touch()
         @contextlib.contextmanager

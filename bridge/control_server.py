@@ -2836,7 +2836,9 @@ class TmuxControlBridge:
                 if normal_prompt and (before.editor or first_editor) == 'codex' and text.lstrip().startswith('/'):
                     resolve = getattr(self, 'codex_skill_prompt', None)
                     if resolve:
-                        text = await asyncio.to_thread(resolve, text)
+                        paths = await command(['display-message', '-p', '-t', pane_id, '#{pane_current_path}'])
+                        cwd = paths.lines[0] if paths.ok and not paths.overflow and len(paths.lines) == 1 else None
+                        text = await asyncio.to_thread(resolve, text, cwd)
                     token = text.split(None, 1)[0].casefold()
                     if any(cmd.startswith(token) and cmd != token for cmd in submission.SENSITIVE_SLASH_COMMANDS):
                         return outcome('refused', 'unsafe-slash-prefix')

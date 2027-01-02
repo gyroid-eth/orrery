@@ -92,6 +92,20 @@ async def test_enter_checks_visible_command(tmp_path, selected, exact):
     c.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('output', ['https://example.invalid/issues/new', '  /new  example in output'])
+async def test_enter_ignores_redrawing_output_with_command_paths(tmp_path, output):
+    mobile, bridge, writes, c = coordinator(tmp_path)
+    async def observe(args, **kwargs):
+        if args[0]=='capture-pane':
+            return [output, '/new_dir', '› ok'], (0, 0)
+        bridge._approval_revisions['%3'] = 1
+        return ['/tmp/fixture.sock\t100\t%3\t200\t2\t0\t4\t1\tcodex']
+    bridge._approval_command_locked = observe
+    assert not await mobile._unsafe_enter(bridge, '%3')
+    c.close()
+
+
 def test_unknown_key_is_refused_before_any_write(tmp_path):
     async def scenario():
         mobile, bridge, writes, c = coordinator(tmp_path)

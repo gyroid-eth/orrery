@@ -1620,9 +1620,7 @@ class WindowSizeSnapshot:
 class SessionTmuxBridge(TmuxControlBridge):
     """The proven v1 bridge, scoped to one named v2 session."""
 
-    def codex_skill_prompt(self, text):
-        # Same user-level source as /skills without starting an app server.
-        # Workspace-only skills still require an explicit $ invocation.
+    def codex_skill_prompt(self, text, cwd=None):
         from codex_skill_catalog import SKILL_NAME
         from pane_submission import SENSITIVE_SLASH_COMMANDS
         token = text.split(None, 1)[0]
@@ -1633,7 +1631,17 @@ class SessionTmuxBridge(TmuxControlBridge):
             return text
         root = os.environ.get('CODEX_HOME')
         skills = Path(root).expanduser() / 'skills' if root else Path(SKILL_SOURCES['codex']['dir'])
-        return text.replace('/', '$', 1) if (skills / name / 'SKILL.md').is_file() else text
+        roots = [skills, Path.home() / '.agents/skills']
+        if cwd and Path(cwd).is_absolute():
+            folder = Path(cwd)
+            roots.append(folder / '.agents/skills')
+            for parent in (folder, *folder.parents):
+                if (parent / '.git').exists():
+                    while folder != parent:
+                        folder = folder.parent
+                        roots.append(folder / '.agents/skills')
+                    break
+        return text.replace('/', '$', 1) if any((d / name / 'SKILL.md').is_file() for d in roots) else text
 
     async def broadcast(self, payload: dict[str, Any]) -> None:
         event = dict(payload)

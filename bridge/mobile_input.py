@@ -255,15 +255,17 @@ async def _unsafe_enter(bridge,pane_id):
         submission.screen_command(pane_id),limit=262144,observe_pane=pane_id)
     plain=[submission.SGR.sub('',line) for line in screen]
     sensitive=submission.SENSITIVE_SLASH_COMMANDS
-    if not any(cmd in line.casefold() for line in plain for cmd in sensitive):
+    if not any((option:=re.match(r'^(?:\s*[›❯>»║]\s+|\s{2,})(/\w+)(?=\s|$)',line))
+               and option[1].casefold() in sensitive for line in plain):
         return False
     meta=await bridge._approval_command_locked(submission.metadata_command(pane_id))
-    if len(meta)!=1 or revision!=bridge._approval_generation(pane_id):
+    if len(meta)!=1:
         return True
     view=submission.frame(meta[0],screen,pane_id)
     if view and view.selected_command:
         return (view.selected_command.casefold() in sensitive
-                and (not view.draft or view.draft.strip()!=view.selected_command))
+                and (revision!=bridge._approval_generation(pane_id)
+                     or not view.draft or view.draft.strip()!=view.selected_command))
     # An unstyled or clipped menu may not have a provable selection.
     cursor=int(meta[0].split('\t')[4])
     match=re.match(r'^\s*[›❯>»]\s*(/\w*)(?=\s|$)',plain[cursor]) if 0<=cursor<len(plain) else None
