@@ -1702,16 +1702,6 @@ impl StickerStore {
         }
     }
 
-    pub fn move_window(
-        &mut self,
-        label: &str,
-        dx: f64,
-        dy: f64,
-        monitors: &[Monitor],
-    ) -> Option<Rect> {
-        self.move_window_drag(label, dx, dy, true, monitors)
-    }
-
     pub fn move_window_drag(
         &mut self,
         label: &str,
@@ -2614,7 +2604,7 @@ mod tests {
         // Put the folded header at a place, from wherever it is.
         let put = |store: &mut StickerStore, x: f64, y: f64| {
             let from = store.session(&label).unwrap().bounds;
-            store.move_window(&label, x - from.x, y - from.y, &monitors).unwrap()
+            store.move_window_drag(&label, x - from.x, y - from.y, true, &monitors).unwrap()
         };
         store.mark_shown(&label);
         size(&mut store, 402.0, 200.0, &monitors);
@@ -2633,7 +2623,7 @@ mod tests {
         assert_eq!(size(&mut store, 92.0, 42.0, &monitors).x, 1500.0);
         assert_eq!(size(&mut store, 402.0, 200.0, &monitors).x, open.x);
         // Moving the open stack takes that place along.
-        store.move_window(&label, -100.0, 50.0, &monitors).unwrap();
+        store.move_window_drag(&label, -100.0, 50.0, true, &monitors).unwrap();
         let folded = size(&mut store, 92.0, 42.0, &monitors);
         assert_eq!((folded.x, folded.y), (1400.0, 250.0));
         // In a corner the stack stays on the screen, and the place is still the corner.
