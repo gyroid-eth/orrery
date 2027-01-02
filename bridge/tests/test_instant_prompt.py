@@ -127,6 +127,61 @@ def test_late_ack_removes_only_an_unedited_automatic_restore(cockpit, edited):
         assert js("reviewPackets.length") == 1
 
 
+@pytest.mark.parametrize('before,after', [
+    (None, ''),
+    ('Already delivered fixture and more', 'Already delivered fixture and more'),
+    ('', ''),
+], ids=['untouched', 'appended', 'emptied'])
+def test_late_ack_after_back_to_draft_removes_only_the_restored_text(cockpit, before, after):
+    js, wait, _ = controls(cockpit)
+    js("""(() => {
+      window.reviewTimeouts=[];
+      const original=window.setTimeout;
+      window.setTimeout=(callback,delay,...args)=>{
+        if(delay===6500){reviewTimeouts.push(callback);return -1;}
+        return original(callback,delay,...args);
+      };
+      reviewEnter('Already delivered fixture');
+    })()""")
+    wait("reviewPackets.length===1 && reviewTimeouts.length===1")
+    js("reviewTimeouts.shift()()")
+    wait("!promptBusy && !promptUnconfirmed.hidden")
+    if before is not None:
+        js(f"reviewEdit({json.dumps(before)})")
+    js("promptUnconfirmedAgain.click()")
+    assert js("reviewPackets.length") == 1
+    assert js("promptUnconfirmed.hidden && heldPrompt===null")
+    assert js("promptInput.value") == (before or 'Already delivered fixture')
+    js("reviewAck(0,'accepted')")
+    assert js("promptInput.value") == after
+    assert js("reviewPackets.length") == 1
+
+
+@pytest.mark.parametrize('answer', ['refused', 'unknown'])
+def test_late_ack_after_back_to_draft_leaves_a_send_under_way_alone(cockpit, answer):
+    js, wait, _ = controls(cockpit)
+    js("""(() => {
+      window.reviewTimeouts=[];
+      const original=window.setTimeout;
+      window.setTimeout=(callback,delay,...args)=>{
+        if(delay===6500){reviewTimeouts.push(callback);return -1;}
+        return original(callback,delay,...args);
+      };
+      reviewEnter('Sent again fixture');
+    })()""")
+    wait("reviewPackets.length===1 && reviewTimeouts.length===1")
+    js("reviewTimeouts.shift()()")
+    wait("!promptBusy && !promptUnconfirmed.hidden")
+    js("promptUnconfirmedAgain.click();void sendPrompt()")
+    wait("reviewPackets.length===2 && reviewTimeouts.length===1")
+    js("reviewAck(0,'accepted')")
+    assert js("promptInput.value") == 'Sent again fixture'
+    js("reviewAck(1,'refused')" if answer == 'refused' else "reviewTimeouts.shift()()")
+    wait("!promptBusy")
+    assert js("promptInput.value") == 'Sent again fixture'
+    assert js("!promptUnconfirmed.hidden") is (answer == 'unknown')
+
+
 def test_second_reload_preserves_the_unconfirmed_history_guard(cockpit):
     js, wait, client = controls(cockpit)
     client.call("Page.removeScriptToEvaluateOnNewDocument", identifier=js.storage_bootstrap)

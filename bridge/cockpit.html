@@ -2746,7 +2746,7 @@
             <svg class="notice-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5v.01"/></svg>
             <span class="sg-msg" id="promptUnconfirmedMsg" role="status"></span>
             <button class="oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text modal-btn primary" id="promptUnconfirmedAgain" type="button"
-                    title="Send the same prompt again" aria-label="Send the same prompt again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/></svg></button>
+                    title="Back to draft: nothing is sent" aria-label="Back to draft: nothing is sent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
             <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="promptUnconfirmedDismiss" type="button"
                     title="Dismiss: the prompt did not arrive" aria-label="Dismiss: the prompt did not arrive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button>
           </div>
@@ -18858,11 +18858,11 @@ document.addEventListener('oc:prompt-recorded',({detail})=>{
     hideUnconfirmedSend();
   }else if(!clearDeliveredDraft(detail.name,pending.text,pending.ownsDraft))hideUnconfirmedSend();
 });
-function markUnconfirmedSend(text,records,steerTarget,entries=[],held=null,receipt=null,ownsDraft=null,documentNotes=false){
+function markUnconfirmedSend(text,records,entries=[],held=null,receipt=null,ownsDraft=null,documentNotes=false){
   if(!held)for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
   // A late answer may already have proven delivery and emptied the composer.
   if(!documentNotes&&!held&&text.trim()&&promptInput.value.trim()!==text.trim())return;
-  unconfirmedSend={text,steerTarget,entries,held,receipt,ownsDraft,documentNotes,names:records.map(record=>record.name)};
+  unconfirmedSend={text,entries,held,receipt,ownsDraft,documentNotes,names:records.map(record=>record.name)};
   paintUnconfirmedSend();
   return unconfirmedSend;
 }
@@ -18871,7 +18871,7 @@ function paintUnconfirmedSend(){
   // The toast already names the recipient; the composer keeps one word and
   // puts the sentence behind hover, like the refusal label next to it.
   const detail=`The prompt may already be in the terminal of ${names.join(', ')}. `+
-    (documentNotes?'Check the terminal, then dismiss this notice before sending the notes again.':'Check it, then send again or dismiss.');
+    (documentNotes?'Check the terminal, then dismiss this notice before sending the notes again.':'Check it, then return to the draft or dismiss.');
   promptUnconfirmedAgain.hidden=documentNotes;
   promptUnconfirmedMsg.textContent='Not confirmed';
   promptUnconfirmed.title=detail;
@@ -18896,9 +18896,11 @@ function watchLateDelivery(attempt,notice,draft,entries,sentOnly){
   let untouched=snapshotDraft(draft,entries);
   attempt.settle=name=>{
     // Sent again or dismissed since: the composer no longer waits for this attempt.
-    if(unconfirmedSend!==notice||!notice?.names.includes(name))return;
+    // One returned to the draft still counts, until another send is under way.
+    const returned=notice?.returned&&!unconfirmedSend&&!promptBusy;
+    if(unconfirmedSend!==notice&&!returned||!notice?.names.includes(name))return;
     notice.names=notice.names.filter(value=>value!==name);
-    if(notice.names.length)paintUnconfirmedSend();else hideUnconfirmedSend();
+    if(!returned){if(notice.names.length)paintUnconfirmedSend();else hideUnconfirmedSend();}
     if(!sentOnly||!untouched())return;
     const left=promptRecipients.selectedParties().filter(party=>party.isLocal===false||party.name!==name);
     promptRecipients.set(left);untouched=snapshotDraft(draft,entries);
@@ -19196,8 +19198,10 @@ function sameHeldDestination({name,paneId,tmuxSessionId,tmuxSessionCreated}){
   return p?.session===name&&p.paneId===paneId&&p.tmuxSessionId===tmuxSessionId&&p.tmuxSessionCreated===tmuxSessionCreated;
 }
 function clearHeldPrompt(held,delivered=false){
-  if(heldPrompt!==held)return;
+  // One returned to the draft still counts, until another send is under way.
+  if(heldPrompt!==held&&!(held.returned&&!unconfirmedSend&&!promptBusy))return;
   if(delivered&&held.restoredRevision===promptDraftRevision&&promptInput.value===held.text&&sameHeldDestination(held)){promptInput.value='';saveDraft();}
+  if(heldPrompt!==held)return;
   heldPrompt=null;
   try{sessionStorage.removeItem(pendingPromptKey);}catch(_){/* storage disabled */}
   if(unconfirmedSend?.held===held)hideUnconfirmedSend();
@@ -19222,7 +19226,7 @@ function holdPromptForSend(text,{session:name,paneId,tmuxSessionId,tmuxSessionCr
     }
     if(!restoreHeldPrompt(held))toastEl.textContent+=' · ↑ recalls it';
     if(result?.status==='refused')clearHeldPrompt(held);
-    else{reportPromptOutcome(name,'delivery-unconfirmed');markUnconfirmedSend(text,[held],null,[],held,result?.receipt);}
+    else{reportPromptOutcome(name,'delivery-unconfirmed');markUnconfirmedSend(text,[held],[],held,result?.receipt);}
   });
   return true;
 }
@@ -19230,7 +19234,7 @@ function recoverHeldPrompt(){
   try{heldPrompt=JSON.parse(sessionStorage.getItem(pendingPromptKey)||'null');}catch(_){return;}
   if(!heldPrompt?.paneId){heldPrompt=null;return;}
   restoreHeldPrompt(heldPrompt);
-  markUnconfirmedSend(heldPrompt.text,[heldPrompt],null,[],heldPrompt);
+  markUnconfirmedSend(heldPrompt.text,[heldPrompt],[],heldPrompt);
 }
 async function sendPreparedPrompt(records,draft,compose,stillValid,entries,explicit,documentQuote,steerTarget,options={}){
   const clip=document.getElementById('promptClip');
@@ -19650,7 +19654,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         const current=readerReply===deliveryReader?readerReply?.document:null;
         const protectNotes=Boolean((desktopPlan?.expanded||pdfRegionPreflight||imageRegionPreflight)&&current?.quotes?.length&&
           current.agent===documentQuote?.agent&&current.quotes[0]?.path===documentQuote.quotes[0]?.path);
-        const notice=markUnconfirmedSend(draft,unknown,steerTarget,entries,null,
+        const notice=markUnconfirmedSend(draft,unknown,entries,null,
           records.length===1&&!steerTarget?unknown[0].receipt:null,ownsDraft,protectNotes);
         if(notice&&desktopPlan?.textOnly)notice.imageText=desktopPlan.textOnly;
         if(attempt)watchLateDelivery(attempt,notice,draft,entries,sentOnly);
@@ -20873,7 +20877,7 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
     const code=error?.code||'remote_send_failed';
     if(!error?.lost&&(error?.status===503||error?.status===404))setRemoteTabStatus(tab,'offline',msg);
     if(error?.drafted||error?.lost){
-      markUnconfirmedSend(draft,[{name:tab.key,steer:wantsSteer}],wantsSteer,entries);
+      markUnconfirmedSend(draft,[{name:tab.key,steer:wantsSteer}],entries);
       const summary=error.drafted?`Draft in ${tab.key}'s terminal, awaiting submission.`:`Delivery unconfirmed for ${tab.key}.`;
       showToast(`${summary} ${msg}`,true,7000);
       refreshRemoteTerminal(tab);
@@ -20958,7 +20962,7 @@ function finishLiveSend(draft,localResults,remoteResults,localNames,entries,synt
       (result.problem?' ('+result.problem.replace(/\.$/,'')+')':'')).join(', '):'']
     .filter(Boolean).join(' \u00b7 ');
   const checkDelivery=[...unconfirmed,...drafted.map(result=>({name:result.tab.key}))];
-  const notice=checkDelivery.length?markUnconfirmedSend(draft,checkDelivery,null,entries):null;
+  const notice=checkDelivery.length?markUnconfirmedSend(draft,checkDelivery,entries):null;
   const keepDraft=Boolean(failed.length||checkDelivery.length);
   showToast(keepDraft?summary+'. Draft kept.':summary,keepDraft,7000);
   if(summary.length>70)document.getElementById('toast')?.classList?.add('multiline');
@@ -21450,7 +21454,7 @@ function sendPrompt(opts={}){
   const fixture=globalThis.OrreryPeerFixture;
   const synthetic=remoteParties.length>0&&!fixture?.isLiveMode?.();
   const mixed=remoteParties.length>0&&localParties.length>0;
-  if(heldPrompt&&heldPrompt!==unconfirmedSend?.held&&draft.trim()===heldPrompt.text.trim())markUnconfirmedSend(heldPrompt.text,[heldPrompt],null,[],heldPrompt);
+  if(heldPrompt&&heldPrompt!==unconfirmedSend?.held&&draft.trim()===heldPrompt.text.trim())markUnconfirmedSend(heldPrompt.text,[heldPrompt],[],heldPrompt);
   if(unconfirmedSend&&draft.trim()===unconfirmedSend.text.trim()&&
     (draft.trim()||(entries.length===unconfirmedSend.entries?.length&&
       entries.every((entry,index)=>entry===unconfirmedSend.entries[index])))){
@@ -21926,21 +21930,18 @@ promptUnconfirmedAgain.addEventListener('click',()=>{
   if(unconfirmedSend?.documentNotes){
     showToast('Check the terminal, then dismiss the unconfirmed notice before sending these notes again.',true);return;
   }
-  const held=unconfirmedSend?.held;
-  if(held){
-    if(promptBusy)return;
-    if(!sameHeldDestination(held)||promptInput.value&&promptInput.value!==held.text){showToast(`Select ${held.name} and recall the draft before retrying.`,true);return;}
-    clearHeldPrompt(held);promptInput.value=held.text;saveDraft();sendPrompt({fromEnter:true});return;
+  // This button never sends. The person checks who is selected and presses Send.
+  if(!unconfirmedSend||promptBusy)return;
+  const notice=unconfirmedSend,{text,held}=notice;
+  if(text&&!promptInput.value.trim()){
+    promptInput.value=text;promptDraftRevision++;saveDraft();
+    if(held)held.restoredRevision=promptDraftRevision;
+  }else if(text&&promptInput.value.trim()!==text.trim()){
+    pushPromptHistory(text);showToast('The composer has another draft. ↑ recalls the earlier one.');
   }
-  const {names=[],text,steerTarget:expectedSteerTarget}=unconfirmedSend||{};
-  // Without chosen recipients the composer follows the open pane, and that may be another agent by now.
-  const parties=promptRecipients.selectedParties();
-  const to=parties.length?parties.map(party=>party.isLocal===false?remoteTabKeyOf(party):party.name):[activeSession()];
-  if(!names.every(name=>to.includes(name))){showToast(`Select ${names.join(', ')} before sending again.`,true);return;}
-  hideUnconfirmedSend();
-  if(text&&!promptInput.value.trim())promptInput.value=text;
-  saveDraft();
-  sendPrompt({delivery:expectedSteerTarget?'steer':'queue',expectedSteerTarget,fromSendButton:true});
+  notice.returned=true;
+  if(held){held.returned=true;clearHeldPrompt(held);}
+  hideUnconfirmedSend();promptInput.focus();
 });
 promptUnconfirmedDismiss.addEventListener('click',()=>{
   if(unconfirmedSend?.held)clearHeldPrompt(unconfirmedSend.held);

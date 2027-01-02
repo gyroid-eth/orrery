@@ -439,8 +439,11 @@ def test_an_unknown_result_does_not_send_the_quotes_twice(reader):
     js('new Promise(resolve=>setTimeout(resolve,200))')
     assert js(SUBMITS) == [['%901', SENT]]
     assert js("readerReply.compose(promptInput.value)") == SENT
-    # The button sends the same text with its quotes, once.
+    # Back to draft sends nothing; the next ordinary Send does, once, with the quotes.
     js('promptUnconfirmedAgain.click()')
+    js('new Promise(resolve=>setTimeout(resolve,200))')
+    assert js(SUBMITS) == [['%901', SENT]] and js(NOTES + '.length') == 3
+    js('sendPrompt()')
     wait(SUBMITS + '.length===2&&!promptBusy')
     assert js(SUBMITS + '[1]') == ['%901', SENT]
 

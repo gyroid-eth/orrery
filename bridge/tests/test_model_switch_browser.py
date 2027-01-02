@@ -915,7 +915,9 @@ def test_a_lost_answer_keeps_the_text_and_asks_before_sending_it_again(page):
     js("pick()")
     js("sendPrompt();0")
     assert js("new Promise(done=>setTimeout(()=>done(S.filter(value=>value.message).length),300))") == 1
-    js("promptUnconfirmedAgain.click()")
+    js("promptUnconfirmedAgain.click();0")  # Back to draft: this button never sends.
+    assert js("new Promise(done=>setTimeout(()=>done(S.filter(value=>value.message).length),300))") == 1
+    js("sendPrompt();0")
     wait("S.filter(value=>value.message).length===2")
 
 

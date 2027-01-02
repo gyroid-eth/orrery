@@ -410,10 +410,31 @@ def both_unconfirmed(js,wait):
 def test_a_receipt_for_an_earlier_try_leaves_the_resend_alone(cockpit):
     js,wait=pending_batch(cockpit)
     both_unconfirmed(js,wait)
-    js('window.first=late;late={};promptUnconfirmedAgain.click()')
-    both_unconfirmed(js,wait)
+    js('window.first=late;late={};promptUnconfirmedAgain.click();void sendPrompt()')
+    # While the new try is on its way, the earlier one counts for nothing.
+    wait("Boolean(late['%901'])")
     js("first['%901']()")
+    assert js('[promptInput.value,promptRecipients.names]')==['Review this',['ReviewFixture','OtherFixture']]
+    both_unconfirmed(js,wait)
+    js("first['%902']()")
     assert js('[promptRecipients.names,unconfirmedSend.names]')==[['ReviewFixture','OtherFixture']]*2
+
+
+@pytest.mark.parametrize('appended',[False,True],ids=['untouched','appended'])
+def test_late_receipts_after_back_to_draft_drop_only_delivered_recipients(cockpit,appended):
+    js,wait=pending_batch(cockpit)
+    both_unconfirmed(js,wait)
+    js('promptUnconfirmedAgain.click()')
+    if appended:
+        js("promptInput.value+=' more';promptInput.dispatchEvent(new Event('input',{bubbles:true}))")
+    js("late['%901']()")
+    assert js('promptRecipients.names')==(['ReviewFixture','OtherFixture'] if appended else ['OtherFixture'])
+    assert js('promptInput.value')==('Review this more' if appended else 'Review this')
+    js("late['%902']()")
+    assert js('promptRecipients.names')==(['ReviewFixture','OtherFixture'] if appended else [])
+    assert js('promptInput.value')==('Review this more' if appended else '')
+    assert js('promptUnconfirmed.hidden')
+    assert js("packets.filter(p=>p.type==='submit-prompt').length")==2
 
 
 def test_late_receipts_keep_the_draft_while_a_file_is_being_chosen(cockpit):

@@ -260,17 +260,23 @@ def test_an_unconfirmed_send_is_marked_and_cannot_go_out_twice(cockpit):
     assert js("promptUnconfirmed.title.includes('ReviewFixture')")
     assert js("promptUnconfirmed.getAttribute('aria-label')===promptUnconfirmed.title")
     assert js("promptUnconfirmedAgain.textContent.trim()") == ''
-    assert js('promptUnconfirmedAgain.title') == 'Send the same prompt again'
     assert js("promptUnconfirmedDismiss.getAttribute('aria-label')") == 'Dismiss: the prompt did not arrive'
     assert js('diag') == [{'recipient': 'ReviewFixture', 'reason': 'delivery-unconfirmed'}]
     js('packets.length=0;sendPrompt()')
     time.sleep(.3)
     assert js("packets.filter(packet=>packet.type==='submit-prompt')") == []
     assert js("toastEl.textContent.includes('Delivery unconfirmed')")
+    # The button sends nothing. The next ordinary Send goes out, once.
     js('promptUnconfirmedAgain.click()')
+    time.sleep(.3)
+    assert js("packets.filter(packet=>packet.type==='submit-prompt')") == []
+    assert js('promptUnconfirmed.hidden&&document.activeElement===promptInput')
+    assert js('promptInput.value') == 'Generated unconfirmed prompt'
+    js('sendPrompt()')
     wait("!promptBusy&&packets.filter(packet=>packet.type==='submit-prompt').length===1")
     assert js('promptInput.value') == ''
     assert js('promptUnconfirmed.hidden')
+    assert js('promptUnconfirmedAgain.title') == 'Back to draft: nothing is sent'
 
 
 TWO_AGENTS = """currentAgents.push({name:'OtherFixture',running:true,program:'codex'});
@@ -284,7 +290,7 @@ TWO_AGENTS = """currentAgents.push({name:'OtherFixture',running:true,program:'co
 SUBMITTED = "packets.filter(packet=>packet.type==='submit-prompt').map(packet=>packet.paneId)"
 
 
-def test_attachment_only_unknown_requires_explicit_send_again(cockpit):
+def test_attachment_only_unknown_returns_to_the_draft_before_another_send(cockpit):
     js, wait, _ = terminal(cockpit)
     js.route_uploads()
     js(TWO_AGENTS + """
@@ -301,13 +307,30 @@ def test_attachment_only_unknown_requires_explicit_send_again(cockpit):
     assert js(SUBMITTED) == ['%901']
     assert js("!promptUnconfirmed.hidden&&promptFiles.entries.length===1")
     js.press('#promptUnconfirmedAgain')
+    assert js("promptUnconfirmed.hidden&&promptFiles.entries.length===1")
+    assert js(SUBMITTED) == ['%901']
+    js.press()
     wait("!promptBusy&&promptUnconfirmed.hidden&&!promptFiles.entries.length")
     assert js(SUBMITTED) == ['%901','%901']
 
 
+@pytest.mark.parametrize('draft', ['', 'Another draft'], ids=['empty', 'another-draft'])
+def test_back_to_draft_restores_an_empty_composer_and_keeps_another_draft(cockpit, draft):
+    js, wait, _ = terminal(cockpit)
+    js(TWO_AGENTS + 'sendPrompt()')
+    wait('!promptBusy&&!promptUnconfirmed.hidden')
+    js(f"promptInput.value={json.dumps(draft)};promptInput.dispatchEvent(new Event('input',{{bubbles:true}}))")
+    js('promptUnconfirmedAgain.click()')
+    assert js(SUBMITTED) == ['%901']
+    assert js('[promptInput.value,promptUnconfirmed.hidden]') == [draft or 'Generated unconfirmed prompt', True]
+    if draft:
+        assert js('promptHistory.at(-1)') == 'Generated unconfirmed prompt'
+        assert js('toastEl.textContent') == 'The composer has another draft. ↑ recalls the earlier one.'
+
+
 @pytest.mark.parametrize('change', ['switched', 'closed'])
-def test_send_again_does_not_reach_the_agent_shown_meanwhile(cockpit, change):
-    """Without chosen recipients the composer follows the open pane."""
+def test_back_to_draft_sends_nothing_to_the_agent_shown_meanwhile(cockpit, change):
+    """The button beside the notice sends nothing. The next ordinary Send follows the open pane."""
     js, wait, _ = terminal(cockpit)
     js(TWO_AGENTS + 'sendPrompt()')
     wait('!promptBusy&&!promptUnconfirmed.hidden')
@@ -317,18 +340,14 @@ def test_send_again_does_not_reach_the_agent_shown_meanwhile(cockpit, change):
     js('promptUnconfirmedAgain.click()')
     time.sleep(.3)
     assert js(SUBMITTED) == ['%901']
-    assert js('[promptInput.value,promptUnconfirmed.hidden,toastEl.textContent]') == [
-        'Generated unconfirmed prompt', False, 'Select ReviewFixture before sending again.']
-    if change == 'switched':
-        js("setActive('%901');promptUnconfirmedAgain.click()")
-    else:
-        # Dismissed, the draft is an ordinary one for the agent on screen.
-        js('promptUnconfirmedDismiss.click();sendPrompt()')
+    # Back in the composer, the draft is an ordinary one for the agent on screen.
+    assert js('[promptInput.value,promptUnconfirmed.hidden]') == ['Generated unconfirmed prompt', True]
+    js("setActive('%901');sendPrompt()" if change == 'switched' else 'sendPrompt()')
     wait("!promptBusy&&promptInput.value===''")
     assert js(SUBMITTED) == ['%901', '%901' if change == 'switched' else '%902']
 
 
-def test_send_again_does_not_move_a_prompt_for_another_machine_to_a_local_agent(cockpit):
+def test_back_to_draft_does_not_move_a_prompt_for_another_machine_to_a_local_agent(cockpit):
     js, wait, _ = terminal(cockpit)
     js(TWO_AGENTS + """window.commits=0;const baseFetch=window.fetch;
       window.fetch=(url,options)=>String(url).endsWith('/view/terminal/commit')?
@@ -339,17 +358,19 @@ def test_send_again_does_not_move_a_prompt_for_another_machine_to_a_local_agent(
     js("setActive('%901');promptUnconfirmedAgain.click()")
     time.sleep(.3)
     assert js(f'[commits,{SUBMITTED}]') == [1, []]
-    assert js('toastEl.textContent') == 'Select PeerFixture@node-b before sending again.'
-    js('openPeer();promptUnconfirmedAgain.click()')
+    js('openPeer();sendPrompt()')
     wait("!promptBusy&&promptInput.value===''")
     assert js(f'[commits,{SUBMITTED}]') == [2, []]
 
 
-def test_send_again_still_reaches_every_chosen_recipient_left(cockpit):
+def test_back_to_draft_leaves_the_chosen_recipients_for_the_next_send(cockpit):
     js, wait, _ = terminal(cockpit)
     js(TWO_AGENTS + """answers.push('refused');promptRecipients.set(['ReviewFixture','OtherFixture']);sendPrompt()""")
     wait('!promptBusy&&!promptUnconfirmed.hidden')
     js('promptUnconfirmedAgain.click()')
+    time.sleep(.3)
+    assert js(SUBMITTED) == ['%901', '%902']
+    js('sendPrompt()')
     wait("!promptBusy&&promptInput.value===''")
     assert js(SUBMITTED) == ['%901', '%902'] * 2
 
@@ -381,6 +402,32 @@ def test_a_slow_ack_still_clears_the_draft_it_proved_was_delivered(cockpit):
     assert js('promptUnconfirmed.title') == ''
     assert js('diag') == [{'recipient': 'ReviewFixture', 'reason': 'delivery-unconfirmed'},
                           {'recipient': 'ReviewFixture', 'reason': 'delivered-not-cleared'}]
+
+
+@pytest.mark.parametrize('appended', [False, True], ids=['untouched', 'appended'])
+def test_a_slow_ack_after_back_to_draft_clears_only_an_unchanged_draft(cockpit, appended):
+    js, wait, _ = terminal(cockpit)
+    js("""window.slowTimers=[];const liveTimeout=window.setTimeout;
+      window.setTimeout=(callback,delay,...rest)=>{
+        if(delay===6500){slowTimers.push(callback);return -1;}
+        return liveTimeout(callback,delay,...rest);
+      };
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt')window.finishSlowAck=()=>handle({type:'input-ack',paneId:packet.paneId,
+          id:packet.inputAck,status:'accepted'});
+        return true;
+      };
+      promptInput.value='Delivered after the receipt deadline';void sendPrompt();""")
+    wait("typeof finishSlowAck==='function'&&slowTimers.length===1")
+    js('slowTimers.forEach(callback=>callback())')
+    wait('!promptBusy&&!promptUnconfirmed.hidden')
+    js('promptUnconfirmedAgain.click()')
+    if appended:
+        js("promptInput.value+=' and more';promptInput.dispatchEvent(new Event('input',{bubbles:true}))")
+    js('finishSlowAck()')
+    assert js('promptInput.value') == ('Delivered after the receipt deadline and more' if appended else '')
+    assert js("packets.filter(packet=>packet.type==='submit-prompt').length") == 1
 
 
 def test_document_notes_use_only_explicit_local_send_and_keep_the_draft_until_late_ack(cockpit):

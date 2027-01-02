@@ -635,7 +635,7 @@ def test_unconfirmed_remote_draft_stops_before_the_remote_send_branch(draft):
     const sendRemoteTabPrompt=()=>{sent++;};
     const activeRemoteTab=()=>({key:'Alpha@host-b'});
     const selectedSteerTarget=null,availableSteerTarget=()=>null,promptCard={refresh:none};
-    markUnconfirmedSend(draft,[{name:'Alpha@host-b'}],null,promptFiles.entries.slice());
+    markUnconfirmedSend(draft,[{name:'Alpha@host-b'}],promptFiles.entries.slice());
     sendPrompt();
     assert.equal(sent,0);
     assert.equal(promptUnconfirmed.hidden,false);
