@@ -34,6 +34,16 @@ def by_hand(body, saved=FOLLOW["follows the pane"], program="claude", steps="fal
     run("by hand", BY_HAND % (program, steps) + body, saved)
 
 
+def test_codex_skill_by_hand_reads_the_reply():
+    by_hand("""
+      require('./conversation_markdown.js');
+      await byHand('/log 引数');
+      page(turn('$log 引数','Saved.'));
+      await hear();
+      assert.deepEqual(replies(),['Saved.']);
+    """, program="codex", steps="true")
+
+
 @pytest.mark.parametrize("program,steps", PROGRAMS)
 @pytest.mark.parametrize("saved", FOLLOW.values(), ids=FOLLOW)
 def test_the_reply_is_read_and_the_conversation_goes_on(saved, program, steps):

@@ -134,6 +134,8 @@ const context = vm.createContext({
     return row;
   },
 });
+require(path.join(bridge, 'conversation_markdown.js'));
+context.markdown = global.OrreryConversationMarkdown;
 vm.runInContext(fs.readFileSync(path.join(bridge, 'conversation_reply.js'), 'utf8'), context);
 vm.runInContext(fs.readFileSync(path.join(bridge, 'conversation_source.js'), 'utf8'), context);
 function section(start, end) {
@@ -204,6 +206,24 @@ function page(events, next, hasOlder = false) {
 }
 const invalid = Object.assign(new Error('invalid cursor'), {code: 'invalid_cursor'});
 """
+
+
+def test_codex_skill_receipt_requires_a_new_matching_user_record():
+    run_reader("""
+root.OrreryConversationMarkdown = {...markdown, renderText: (text, el) => el.textContent = text};
+assert.equal(markdown.skillEcho('/log 引数','Claude'), undefined);
+assert.equal(markdown.skillEcho('/compact','Codex'), undefined);
+assert.equal(markdown.skillEcho('/log/file','Codex'), undefined);
+providerLabel = 'Codex';
+record('old', '$log 引数', 1);
+send('skill', '/log 引数', 10);
+record('old', '$log 引数', 1);
+record('other', '$logout 引数', 20);
+record('args', '$log 別', 30);
+assert.equal(submissions.length, 1);
+record('new', '$log 引数', 40);
+assert.equal(submissions.length, 0);
+""")
 
 
 def run_reader(script):

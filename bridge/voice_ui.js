@@ -1922,7 +1922,8 @@
     if(!state.typed?.length)return false;
     let text='\n'+plainPrompt(event.text)+'\n';
     const left=state.typed.filter(typed=>{
-      const at=text.indexOf('\n'+typed.text+'\n');
+      let at=text.indexOf('\n'+typed.text+'\n');
+      if(at<0&&typed.echo)at=text.indexOf('\n'+typed.echo+'\n');
       if(at>=0)text=text.slice(0,at+1)+text.slice(at+typed.text.length+1);
       return at<0;
     });
@@ -1946,6 +1947,7 @@
       return text=>{
         // The record can show the message before the terminal's answer comes.
         const typed={text:plainPrompt(text)},all=session.typed??=[];
+        typed.echo=globalThis.OrreryConversationMarkdown?.skillEcho?.(typed.text,provider);
         all.push(typed);
         if(session.followUpState)session.followUpState.quietAt=performance.now();
         return accepted=>{

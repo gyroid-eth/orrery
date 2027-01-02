@@ -1601,6 +1601,8 @@ function placeCrops(box,tiles){
           return nearEnqueue(item)||coarseSameSecond(item)&&(appendOnly||sequence>=item.nextRead);
         });
         let candidates=event.kind==='text'?eligible.filter(item=>item.matchable&&!event.truncated&&item.text===text):[];
+        if(!candidates.length&&event.kind==='text'&&!event.truncated&&text.startsWith('$'))
+          candidates=eligible.filter(item=>item.matchable&&root.OrreryConversationMarkdown?.skillEcho?.(item.text,providerLabel)===text);
         // Prefer a literal exact match before trying a known attachment wrapper.
         if(!candidates.length&&event.kind==='text'&&imageText!==text)candidates=eligible.filter(item=>item.matchable&&!event.truncated&&item.text===imageText);
         // A quoted send is compared as a reference: the header timestamp is

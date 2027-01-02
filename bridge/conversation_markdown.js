@@ -576,6 +576,13 @@
     if(keys.length===1&&keys[0]==='local-command-caveat')return {command:null,notice:values[keys[0]],outputs:[]};
     return null;
   }
+  // The owning bridge may convert a leading /skill to $skill for Codex.
+  function skillEcho(text,provider){
+    if(provider!=='Codex'&&provider!=='codex')return;
+    const name=/^\/([\w-]+(?::[\w-]+)*)(?=\s|$)/.exec(text)?.[1];
+    if(!name||/^(login|logout|clear|exit|quit|new|compact|model|approvals|status|skills|permissions|review|mcp|plan|diff|copy|resume|help)$/i.test(name))return;
+    return '$'+text.slice(1);
+  }
   function submissionText(text){
     const record=commandRecord(text);
     return record?.command!==null&&record?.command!==undefined?(text.trimStart().startsWith('<bash-input>')?'! ':'')+record.command:text;
@@ -816,5 +823,5 @@
     blocks(options.obsidian?stripObsidianComments(body):body,host,0,false,options);
     return host;
   }
-  root.OrreryConversationMarkdown=Object.freeze({parse,render,renderDocument,renderText,observePaths,renderCommand,submissionText,commandRecord,copyWith});
+  root.OrreryConversationMarkdown=Object.freeze({parse,render,renderDocument,renderText,observePaths,renderCommand,submissionText,skillEcho,commandRecord,copyWith});
 })(typeof window==='undefined'?globalThis:window);
