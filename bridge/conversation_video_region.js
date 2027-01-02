@@ -60,7 +60,7 @@
   }
   // Use the player's timebase. A presentation callback is not a frame index.
   // Moving a finger only previews a range; one seek on release avoids remote reads.
-  function timeline(viewer,bar,seek,leave,editing,comment,options){
+  function timeline(viewer,bar,seek,leave,editing,comment,options,notify){
     const el=(tag,name,parent)=>{
       const n=document.createElement(tag);n.className='conversation-video-'+name;
       parent?.append(n);return n;
@@ -131,7 +131,8 @@
       else viewer.pause();
       render();
     });
-    const add=control('comment','+','Comment on range without a box',comment);
+    const needEnd=()=>notify('Drag across the timeline to select a start and end.');
+    const add=control('comment','+','Comment on range without a box',()=>b===null?needEnd():comment());
     control('clear','×','Clear range',()=>restore(null));
     function stop(){loop=false;cancelAnimationFrame(raf);render();}
     function suspend(){
@@ -165,7 +166,7 @@
       start.textContent=a===null?'':seconds(a)+'s';end.textContent=b===null?'→|':seconds(b)+'s';
       label(start,'Start '+start.textContent);label(end,b===null?'Set range end':'End (exclusive) '+end.textContent);
       select(start,first);select(end,!first);select(repeat,loop);
-      repeat.disabled=add.disabled=b===null;
+      repeat.disabled=b===null;add.disabled=a===null;
     }
     function restore(range){
       a=range?.[0]??null;b=range?.[1]??null;first=true;stop();
@@ -175,13 +176,15 @@
       viewer.pause();
       const t=Math.min(viewer.duration,round(viewer.currentTime));
       if(a!==null&&b===null&&t>a){b=t;first=false;}
-      else if(t<viewer.duration){a=t;b=null;first=true;}
+      else if(t<viewer.duration){a=t;b=null;first=true;needEnd();}
+      else needEnd();
       stop();
     }
     function step(delta){
-      const t=round((first?a:b)+delta);
+      const old=first?a:b,t=round(old+delta);
       if(first&&t<(b??viewer.duration))a=Math.max(0,t);
       if(!first&&t>a)b=Math.min(viewer.duration,t);
+      if(old===(first?a:b))return notify('Cannot move this boundary any further.');
       focus(first);
     }
     const point=e=>{
@@ -196,8 +199,8 @@
     rail.onpointerdown=e=>{
       if(!e.isPrimary){cancel();return;}
       if(e.button!==0)return;
-      rail.setPointerCapture(e.pointerId);
-      drag={id:e.pointerId,t:point(e),x:e.clientX,a,b,first,scrub:editing()};
+      try{rail.setPointerCapture(e.pointerId);}catch{}
+      drag={id:e.pointerId,t:point(e),x:e.clientX,a,b,first,scrub:editing()&&e.pointerType!=='touch'};
     };
     function preview(e){
       const t=point(e);
@@ -215,6 +218,9 @@
     rail.onpointerup=e=>{
       if(!drag||e.pointerId!==drag.id)return;
       if(!preview(e)&&drag.moved)return cancel();
+      // Touch drags select a range even on a paused drawing. A tap still
+      // changes the frame. Keep the old range if a draft prevents leaving.
+      if(drag.moved&&editing()&&!leave())return cancel();
       const t=drag.moved?a:point(e);
       drag=null;viewer.pause();stop();seek(t);
     };
@@ -246,7 +252,7 @@
         cancelAnimationFrame(raf);panel.remove();
       }};
   }
-  function mount({viewer,body,host,source,ref,data,mediaRef,actions,closeButton,iconButton,owner,isCurrent,stage}){
+  function mount({viewer,body,host,source,ref,data,mediaRef,actions,closeButton,iconButton,owner,isCurrent,stage,notify=message=>{root.showToast?.(message,true);}}){
     const regions=root.OrreryImageRegionNote;
     if(!regions||!mediaRef.media)return null;
     const filePath=data.document_path||ref.path||ref.target||ref.note?.target||ref.media?.target||data.label||ref.label;
@@ -265,7 +271,9 @@
     function leave(){
       if(!picker?.isActive())return true;
       if(!isCurrent())return false;
-      if(picker.canResume&&!picker.canResume())return false;
+      if(picker.canResume&&!picker.canResume()){
+        notify('Finish the open note, voice input or upload first.');return false;
+      }
       picker.toggle(false);
       return !picker.isActive();
     }
@@ -372,7 +380,7 @@
           if(!range||!isCurrent())return;
           viewer.pause();controls.stop();
           picker.selectRange(range,describeRange(range),controls.panel.getBoundingClientRect());
-        },options);
+        },options,notify);
         image.parentElement.after(controls.panel);
         viewer.style.width=displayWidth;
       }
@@ -391,6 +399,7 @@
       let range=controls?.range();
       controls?.stop();
       const alreadyPaused=viewer.paused;
+      const loadingFrame=viewer.readyState<2;
       if(range&&(viewer.currentTime<range[0]||viewer.currentTime>=range[1])){
         if(moved)range=null;else seek(range[0]);
       }
@@ -398,6 +407,10 @@
       const id=++serial;
       edit.disabled=true;
       if(controls)controls.panel.inert=true;
+      let clearWaiting;
+      const waiting=setTimeout(()=>{
+        if(id===serial&&isCurrent())clearWaiting=notify('Waiting for the video frame…');
+      },350);
       try{
         // WebKit can present another frame after pause. Wait for quiet before
         // drawing once and use the presentation timestamp, not the playhead.
@@ -424,9 +437,11 @@
                 await new Promise(resolve=>setTimeout(resolve,60));
                 if(id!==serial||!isCurrent())return;
               }
-              if(id!==serial||!isCurrent()||!viewer.paused||viewer.error)return;
-              if(viewer.seeking||!Number.isFinite(pts))throw Error(fail);
+              if(id!==serial||!isCurrent())return;
+              if(!viewer.paused||viewer.error)throw Error(fail);
+              const missing=viewer.seeking||!Number.isFinite(pts);
               seek(position);
+              if(missing)throw Error(fail);
             }
             retries++;
             continue;
@@ -444,12 +459,14 @@
           display(saved);await image.decode();
           if(id!==serial||!isCurrent())return;
           if(pts!==seconds||!viewer.paused||viewer.seeking)continue;
-          frame=saved;picker.toggle(true,drawing);
+          clearWaiting?.();frame=saved;picker.toggle(true,drawing);
           return;
         }
         throw Error(fail);
-      }catch(_){if(id===serial)root.showToast?.(fail,true);}
-      finally{edit.disabled=false;if(controls)controls.panel.inert=false;}
+      }catch(_){
+        if(id===serial&&isCurrent())notify(loadingFrame?'Video still loading. Try again.':fail);
+      }
+      finally{clearTimeout(waiting);edit.disabled=false;if(controls)controls.panel.inert=false;}
     }
     return {releaseVoice(){controls?.suspend();picker?.releaseVoice();},dispose(){
       ++serial;forget();abort.abort();controls?.dispose();resize.disconnect();picker?.dispose();edit.remove();

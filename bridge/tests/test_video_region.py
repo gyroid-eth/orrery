@@ -444,6 +444,7 @@ def test_noop_seek_and_early_pencil():
     global.document={createElement:()=>({style:{}})}
     global.setTimeout=fn=>queueMicrotask(fn)
     const viewer=new EventTarget(),writes=[]
+    const notices=[]
     let click,video,callback,clock=1.005
     Object.assign(viewer,{readyState:0,duration:NaN,paused:true,pause(){this.paused=true},
       requestVideoFrameCallback(fn){callback=fn},after(){}})
@@ -451,10 +452,10 @@ def test_noop_seek_and_early_pencil():
     global.OrreryImageRegionNote={mount:opts=>{video=opts.video;return {isActive:()=>false}}}
     require('./conversation_video_region.js')
     OrreryVideoRegion.mount({viewer,mediaRef:{media:'a'.repeat(32)},data:{},ref:{},isCurrent:()=>true,
-      actions:{insertBefore(){}},iconButton:(_,__,___,fn)=>{click=fn;return {setAttribute(){}}}})
+      notify:text=>{notices.push(text)},actions:{insertBefore(){}},iconButton:(_,__,___,fn)=>{click=fn;return {setAttribute(){}}}})
     ;(async()=>{
       await click()
-      const early=writes.length
+      const early=writes.length,loading=notices.at(-1)
       writes.length=0
       Object.assign(viewer,{videoWidth:640,videoHeight:360,duration:9,readyState:4})
       viewer.dispatchEvent(new Event('loadedmetadata'))
@@ -466,9 +467,14 @@ def test_noop_seek_and_early_pencil():
       viewer.dispatchEvent(new Event('seeking'))
       viewer.dispatchEvent(new Event('seeked'))
       await click()
-      console.log(JSON.stringify([early,writes[0]??null]))
+      const retry=writes[0],restored=writes.at(-1),failed=notices.at(-1)
+      viewer.requestVideoFrameCallback=undefined
+      notices.length=0
+      await click()
+      console.log(JSON.stringify([early,loading,retry,restored,failed,notices.at(-1)]))
     })()
     """
     import json
     result=subprocess.check_output(['node','-e',script],cwd=Path(__file__).parents[1])
-    assert json.loads(result)==[0,7.5]
+    assert json.loads(result)==[0, 'Video still loading. Try again.', 7.5, 7.5,
+                                'Frame unavailable. Draft kept.', 'Frame unavailable. Draft kept.']
