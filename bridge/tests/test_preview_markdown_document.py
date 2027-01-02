@@ -291,7 +291,8 @@ def test_local_raster_images_start_as_preview_links(target):
 @pytest.mark.parametrize('target', ['//example.com/x.png', 'file:///fixture/x.png', 'data:image/png,x', '/fixture/x.svg'])
 def test_unsupported_image_targets_cannot_request_a_preview(target):
     out = html(f'![chart]({target})')
-    assert out == f'<p><span class="markdown-image" title="{target}">[image: chart]</span></p>'
+    mark = f' data-demoPathValue="{target}"' if target.startswith('/fixture/') else ''
+    assert out == f'<p><span class="markdown-image" title="{target}"{mark}>[image: chart]</span></p>'
 
 
 def test_deep_nesting_and_unclosed_marks_stay_bounded():

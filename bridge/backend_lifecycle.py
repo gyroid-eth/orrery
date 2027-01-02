@@ -27,7 +27,7 @@ COMMIT = re.compile(r"[a-f0-9]{40}|[a-f0-9]{64}")
 BOOT = re.compile(r"[0-9]{1,12}-([1-9][0-9]{0,8})")
 WAITED_OPERATIONS = frozenset({
     "send", "batch send", "exit", "permission restart", "reboot", "restart",
-    "cockpit write", "terminal action", "checkout",
+    "cockpit write", "terminal action", "checkout", "voice",
 })
 # Canonical route templates emitted by orrery_backend.track_backend_writes.
 WAITED_ROUTE = re.compile(

@@ -516,7 +516,7 @@ def test_cockpit_and_tour_perf_guards_present():
     roster_motion_block = html.split(".agent:is(.working,[data-folded-working]) > .medal .roster-motion-ring{", 1)[1].split("}", 1)[0]
     assert "box-shadow:" not in roster_motion_block
     # A changed text neither lays out the page at its content height nor draws the graph again.
-    assert "grid-template-rows:auto minmax(0,1fr);}" in html
+    assert "grid-template-rows:auto auto minmax(0,1fr);}" in html
     assert "will-change:transform" in orrery_css.split(".miniorrery{", 1)[1].split("}", 1)[0]
 
 
