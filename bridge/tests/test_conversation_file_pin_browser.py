@@ -99,7 +99,7 @@ def test_multiple_files_reload_reauthorize_and_unpin(cockpit):
     assert js("document.querySelector('.conversation-file-pin span').textContent") == 'Research.md'
     pin(js, wait, 1)
     assert js("document.querySelectorAll('.conversation-file-pin:not([hidden])').length") == 1
-    assert js("[...document.querySelectorAll('.conversation-file-pin [data-demo-path]')].map(n=>n.textContent)") == [
+    assert js("[...document.querySelectorAll('.conversation-file-pin span[data-demo-path]')].map(n=>n.textContent)") == [
         'Research.md', 'Samples.csv']
     # Another tab saving the same pin repaints the row without taking the focus.
     js("""document.querySelector('.conversation-file-pin button').focus();
