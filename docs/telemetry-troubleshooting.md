@@ -17,7 +17,7 @@ dashboard は `/api/version` の正しい JSON response を「実際に配信中
 
 ## Cockpit backend の更新
 
-Mac・Windows の ORRERY app は、起動中に checkout の更新を検知すると、送信・Exit・権限の再開が済んだあとに cockpit backend を自動で起こし直します。tmux の agent は引き続き動きます。接続が戻ると `Backend updated to …` が数秒表示されます。
+Mac・Windows の ORRERY app は、起動中に checkout の更新を検知すると、送信・Exit・権限の再開が済んだあとに cockpit backend を自動で起こし直します。tmux の agent は引き続き動きます。画面の更新案内は[トラブルシューティング](troubleshooting.md#画面の更新案内)を参照してください。
 
 自動試行は対象の commit ごとに1回です。失敗の理由を帯で確認し、必要なら `Restart backend` で再試行できます。操作の完了を確認できない旧 backend から移行するときは、操作が済んでから元の launcher で backend を一度起こし直してください。自動更新は、この機能を含む app と backend を用意すると、次の更新から毎回使えます。
 

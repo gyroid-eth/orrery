@@ -33,7 +33,7 @@ cockpitの**Settings**に**Phone**の節があり、スイッチは2つです。
 - **Phone access**: スマホで読めるものすべて（agentの一覧・Graph・Mail・会話の記録・file・画像のpreview）。会話だけを別に切るスイッチはありません。
 - **Send from phone**: paneへ確認付きの複数行入力を送る（[Terminal](#スマホからpaneを確認して送る)）。既定はオンですが、下の4の確認までは働きません。
 
-**Demo mode** のままでも設定できます。手順 2 では入力した文字が隠れます。Tailscale の候補を使う欄は空欄にします（[Demo mode のとき](#demo-modeのとき)）。
+**Demo mode** のままでも設定できます（[デモモード](configuration.md#デモモード)）。
 
 以下の画面の名前とaddressは架空の例です。実際には、自分のTailscaleの値が入ります。
 
@@ -53,7 +53,7 @@ cockpitの画面からは変えられない前提が2つあります。どちら
 初めて押したときは、**スイッチはまだオフのまま**です。スイッチのすぐ下に「Not on yet: check the owner and address in step 2 below, then press Confirm and turn on.」と出て、その下に**Setup**の手順が開き、手順2の入力欄へ移ります。
 
 - 手順1はTailscaleにsign inしているかを自動で読みます。✓が付いていれば何もしません。付いていないときは、スイッチの下に「sign in to Tailscale」（Tailscaleが入っていなければ「Tailscale was not found」）と出ます。このコンピューターでTailscaleを入れてsign inしてから、もう一度**Phone access**を押します。
-- 手順2の**Owner (Tailscale login)**は、readerが通す唯一のloginです。**Address on the phone**は、スマホで開くaddress（`https://<このコンピューターのTailscale名>:9443`）です。通常は `tailscale status` の候補が表示されます。Demo 中は候補が隠れます。必要な欄だけ書き換え、**Confirm and turn on**を押します。ここで初めてPhone accessがオンになります。
+- 手順2の**Owner (Tailscale login)**は、readerが通す唯一のloginです。**Address on the phone**は、スマホで開くaddress（`https://<このコンピューターのTailscale名>:9443`）です。`tailscale status` の候補を確認し、必要な欄だけ書き換えて**Confirm and turn on**を押します。ここで初めてPhone accessがオンになります。
 - **確かめる:** badgeが**SETUP**になり、手順2に✓が付く。
 
 ### 手順3: Serve 9443 → reader（本人・terminal）
@@ -87,13 +87,7 @@ Claude・Codex の会話には、PC の Reader と同じ **Agent steps** を表�
 
 ### demo modeのとき
 
-更新済みのcockpitで**Demo mode**を有効にすると、スマホも自動でユーザー名・コンピューター名・追加した語を伏せます。画面を再読み込みせず約4秒以内（前面で接続できるとき）に追従し、書きかけの文章と画像を保持します。**Settings**のスイッチを切るとスマホ側も解除します。デスクトップを閉じても最後の状態を保持します。コピーや送信は伏せる前の値を使います。
-
-最初の表示前にもDemo状態を確認します。通信エラーでは画面を隠して**Retry**を出します。同じブラウザーにDemo状態が残っている間は、cockpitの停止や旧版への切替だけでは実名表示に戻りません。cockpit未導入・未起動、または未対応の旧版で、Demoを受け取った履歴もない場合は従来の閲覧表示を続けます。両方を更新して、Demo中のデスクトップとスマホを一度再読み込みしてください。
-
-**Settings → Phone** では、Demo 中も **Phone access** の初回設定とオン・オフができます。持ち主のログイン名、接続先、Serve の URL は画面に出ません。
-
-設定後に **Change owner or address** を押すと、持ち主や接続先を変更できます。入力した文字は隠れます。変更しない欄は空けておくと、保存済みの値が残ります。
+[設定のデモモード](configuration.md#デモモード)を参照してください。スマホもデスクトップの設定に自動で追従し、**Settings → Phone** の初回設定や **Change owner or address** もそのまま操作できます。
 
 ### 裏で動くもの
 
@@ -205,7 +199,7 @@ Graphの左上に稼働中・待機中の数をアイコンで表示します。
 
 複数表示でも各ペインはReading Viewから始まります。ペンのアイコンで広い入力欄を開き、別のペインに切り替えてもそのペインの下書きが残ります。添付アイコンからJPEG、PNG、WebPの画像や、任意の形式のファイルを選べます。
 
-ホーム画面の下部に、アイコンと小さな文字が並んだ **`Orbit`**・**`Worktrees`**・**`Activity`** のタブがあり、右の **⋯**（**More**）メニューに **`+ New agent`**・**`Find agent`**・**`Split view`**・**`Machine resources`**・**`Computer`**・**`Settings`** がまとまっています。使用量は画面上部の輪から開けます（iPad では輪の中に残りの数字も表示されます）。
+ホーム画面の下部に、アイコンと小さな文字が並んだ **`Orbit`**・**`Worktrees`**・**`Activity`** のタブがあり、右の **⋯**（**More**）メニューに **`+ New agent`**・**`Find agent`**・**`Split view`**・**`Machine resources`**・**`Computer`**・**`Settings`** がまとまっています。使用量は画面上部の輪から開けます（iPad では輪の中に残りの数字も表示されます）。残量が均等ペースの目安を 3 ポイント以上下回ると、輪から目安の位置まで細い弧が伸びて点が付きます（ツールチップに `% vs pace` を表示）。
 
 初回はダーク表示です。ホームの **⋯** → **`Settings`** → **`Display`** から、次の設定をこの端末に保存できます。
 
@@ -214,13 +208,13 @@ Graphの左上に稼働中・待機中の数をアイコンで表示します。
 - **`Agent faces`**: `Pixel` / `Photo`（顔写真がある場合）
 - **`Usage rings`**: 画面上部に表示するプロバイダーの輪を選択
 
-**`Settings`** にはほかにも、端末ごとの **`Demo mode`**（PC 側でオンのときは `On from this computer` と表示され無効。行を押すと `Hide URLs and file paths` と `Also hide these words` を開けます）、**`Voice`**（`Language`・`Interruption sensitivity`・`Scientist voices`）、**`Notifications`**（エージェントごとの作業完了通知）、**`Pen`**（`Pen wheel sound` の On/Off）があります。
+**`Settings`** にはほかにも、端末ごとの **`Demo mode`**（PC 側でオンのときは `On from this computer` と表示され無効。行を押すと `Hide URLs and file paths` と `Also hide these words` を開けます）、**`Voice`**（`Language`・`Interruption sensitivity`・`Scientist voices`）、**`Notifications`**（エージェントごとの作業完了通知）、**`Pen`**（`Pen wheel sound` の On/Off）があります。対応する Telemetry では **`Settings → Worktrees`** に **`Translate titles`**（既定オフ、PC と共有設定）もあります（[Usage の Worktrees 題翻訳](usage.md)）。
 
 分割表示では、スマホ・タブレットとも各ペインの右上に **×**（**`Close pane`**）があり、そのペインだけを閉じられます（送信中などで閉じられないときは理由を表示し、スマホで残りが 1 つになると左上の戻るボタンに戻ります）。iPad では星雲や線が上部のロゴと使用量の輪の下まで続き、上部に指を置いても 2 本指で拡大・縮小でき、会話と星雲の境目のつまみは動かしている間だけ金色になります。
 
 - **Activity**: 上部にエージェントごとの現在の様子が 1 行ずつまとまり、確認や返事を待っている相手が先頭に並びます。Mail は差出人・宛先・時刻に加えて件名と本文の冒頭が並び、タップするとその場で全文が開きます（**`All`** フィルターでも Mail が見え、保留中の確認は重複せず 1 回ずつ表示されます。古い版の別コンピューターの Mail は相手と時刻のみを表示します）。To/Cc は操作のラベルと Mail 詳細に含まれます。Status は、この reader を起動した後に観測した変化です。つないでいる別のコンピューターで受け取った Mail も時刻順に混ぜ、名前をその agent のいるコンピューターの色で出します。届かないコンピューターは一覧の上に小さく出ます。
-- **Worktrees**: 枝・作業中の担当・取り込み状況を確認できます。未コミットの変更は黄色い中抜きの丸と点線で示し、詳細から分岐元や **`Git details`** を開けます。PC 版の Worktrees は名簿と重なる人の一覧を省き、リポジトリ選択（**`All repos`** / 非表示は **`Hidden`**）と検索のすぐ下から日付ごとの枝の図を表示します。スマホでは検索ボタンが見出しの右端に固定され、横向きの幅がある短い画面では `Orbit` と `Worktrees` の切替が図の右上に並びます。
-- **Graph**: 既定は直近24時間に活動が確認されたagentです。Focusはその中の選択agentと関連の強い最大5体、Allは選択期間内の全体です。虫眼鏡の**Find an agent**で名前またはRoleを検索できます。結果の名前を押すとReaderが開き、横の**Focus**はそのagentを中心にGraphを絞ります。Focus表示では周りのagentをタップすると中心を切り替えてFitし、中心のagentをタップするとReaderが開きます。All表示ではどのagentもタップでReaderが開きます。Enter・Spaceも同じ動きです。Roleは既存の注釈に登録された短い表示名だけを名前の下に表示し、未設定なら補いません。図やエージェントの上からでも2本指のピンチで拡大・縮小し、背景をドラッグするとGraph全体を移動できます。エージェントをドラッグすると、そのノードが指に追従し、接続先と線が強調されます。大きなgraphで全名前を同時に読めることは保証しません。
+- **Worktrees**: 誰が・何の仕事をして・今どこまで進んだかを見る画面です。worktree は同じ Git リポジトリから作るもう 1 つの作業フォルダーで、branch は別になり、複数のエージェントが同時に作業しても互いのファイルを上書きしません。作業は状態別（**`Needs you`** 確認待ち / **`Working`** 作業中 / **`Idle`** 待機中 / **`Uncommitted`** 未コミットの変更あり）にまとまり、右端には commit の到達状態が出ます。**`Local`** はこのパソコンにしかない変更（未コミット、リモートなし、またはリモートへ未 push の commit）、**`Pushed`** はリモート（GitHub 等）の既定以外の branch や未 merge の PR に push 済みで既定の branch にはまだ入っていない commit、既定の branch 名（`main` なら **`Main`**、`master` なら **`Master`**）はリモートの既定 branch や merge 済み PR に入っている commit、**`Unknown`** はリモート状態を取得できない、または探索範囲外で判定できない commit です。溢れた項目は日ごとの **`N more branches`**（展開後は **`Show fewer branches`**）に畳まれます。未コミットの変更は黄色い中抜きの丸と点線で示され、詳細から分岐元の branch や **`Git details`** を開けます。PC 版ではリポジトリ選択（**`All repos`** / 非表示は **`Hidden`**）と検索の下に日付ごとの branch の図が並びます。スマホでは検索ボタンが見出しの右端に固定され、横向きの幅がある短い画面では `Orbit` と `Worktrees` の切替が図の右上に並びます。
+- **Graph**: 既定は直近24時間に活動が確認されたagentです。Focusはその中の選択agentと関連の強い最大5体、Allは選択期間内の全体です。Focus の深さは **`1 hop`** / **`2 hops`** / **`3 hops`**（既定 2）で選べます。虫眼鏡の**Find an agent**で名前またはRoleを検索できます。結果の名前を押すとReaderが開き、横の**Focus**はそのagentを中心にGraphを絞ります。Focus表示では周りのagentをタップすると中心を切り替えてFitし、中心のagentをタップするとReaderが開きます。All表示ではどのagentもタップでReaderが開きます。Enter・Spaceも同じ動きです。Roleは既存の注釈に登録された短い表示名だけを名前の下に表示し、未設定なら補いません。図やエージェントの上からでも2本指のピンチで拡大・縮小し、背景をドラッグするとGraph全体を移動できます。エージェントをドラッグするとノードが指に追従し、その名前と接続先が手前に表示されます。大きなgraphで全名前を同時に読めることは保証しません。
 - Graphのagentや検索結果の名前から開いたReaderを**×**や**Back**で閉じると、最後に読んでいたagentと関連の強い最大5体をFocusで表示してFitします。Activityなどから開いた場合は元の画面へ戻ります。
 - Focus・Allとも、75%以上の拡大率では全agentの肖像の下に名前、その下に登録済みのRoleを表示します。選択中の名前は従来の大きさを保ち、それ以外は小さく表示します。75%未満では名前とRoleを隠します。
 - 線の太さと矢印の大きさは選択期間のMail件数に対応します。件数は方向・To/Ccごとの**宛先行数**で、未読数や一意の送信数ではありません。親子の破線はMailとは別です。

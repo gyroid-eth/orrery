@@ -221,6 +221,10 @@ Fix: the ORRERY.app cockpit checks the version every 15 seconds (every 60 second
 
 The version check runs inside the ORRERY.app window, so it stops along with the window's timers while the screen is closed or the display is asleep, and it runs again once the screen is opened. On a machine you only use through another machine's cockpit, switching the checkout is not enough while its screen stays closed. Open that machine's screen once to let the check run, or start the backend again (see [The backend does not start](#the-backend-does-not-start)).
 
+### Update notice
+
+When ORRERY is updated, an **`ORRERY was updated`** notice appears at the top. Press **`Reload`** to save your draft and open tabs and reload the page (or **×** to dismiss). If sending, voice input, Converse, or an unsent attachment or quote is active, the notice shows the reason and waits.
+
 Record: when an automatic update attempt finishes, one line is appended to `~/.local/state/orrery/backend-updates.jsonl` (`$XDG_STATE_HOME/orrery/` when `XDG_STATE_HOME` is set). `old_sha`, `target_sha`, and `new_sha` show the version change, and `error` gives the failure reason.
 
 ## The roster is visible but no terminal opens at all

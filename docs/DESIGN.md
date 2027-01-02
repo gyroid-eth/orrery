@@ -68,7 +68,7 @@ TELEMETRY
 SETTINGS
 ```
 
-task、live output、mail、agent が生成した content は原文の locale を保ちます。content を UI 側で機械翻訳しません。
+task、live output、mail、agent が生成した content は原文の locale を保ちます。content を UI 側で機械翻訳しません（例外は、利用者が選んだときの Worktrees の題の翻訳［初期設定オフ］のみ）。
 
 ## Layout
 

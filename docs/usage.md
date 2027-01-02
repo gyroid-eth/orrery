@@ -124,7 +124,7 @@ OpenAI dot・Meta Muse・ChatGPT には、それぞれ専用の印が付きま�
 
 tile をクリックすると、右の mail rail の filter もその agent に切り替わります。tile に mouse を乗せる（または `Tab` で focus する）と、右に詳細 card が出ます。pane title、最新 mail の件名、最後に動いた時刻、ORRERY Mail への登録時刻、起動時刻、provider / model / command、成果物の数（Deliverables。1 件以上あるときだけ）、表示している説明文の出どころと具体さが並びます。
 
-名簿または Mini Graph で、この端末のエージェントの詳細カードを開き、**Unpushed work** を展開します。対応する Telemetry では、欄を展開するたびに一度だけ Git の状態を確認します。カードを表示しただけでは照会しません。別の端末のエージェントは対象外です。デモでは作業場所を番号で、ほかの予約者を人数で示し、未プッシュ件数と未コミットの変更の有無を表示します。
+名簿または Mini Graph で、この端末のエージェントの詳細カードを開き、**Unpushed work** を展開します。対応する Telemetry では、欄を展開するたびに一度だけ Git の状態を確認します。カードを表示しただけでは照会しません。別の端末のエージェントは対象外です。Demo mode 中の扱いは[設定のデモモード](configuration.md#デモモード)を参照してください。
 
 ファイルの予約履歴（解放済みを含む）から、最近の作業場所を最大 5 件表示します。未プッシュ件数は手元にあるすべてのリモート追跡ブランチと比べた値です。未コミットの変更には未追跡ファイルも含みます。ほかの予約者の名前は共有の手掛かりです。変更の作者は分かりません。確認できない項目は不明とし、表示しきれない場所の数と、場所を特定できなかった予約の有無を別々に示します。
 
@@ -672,7 +672,7 @@ Planetarium は、すべての agent を network 図で見る全画面です。�
 
 全画面の node をクリックすると、その agent の terminal へ移り、全画面を閉じます。別のコンピューターの agent は REMOTE で開きます。`Esc` または外側の click でも閉じます。
 
-Mini Graph の下には、アイコンと小さい文字の **`Mail`** タブと **`Worktrees`** タブがあります（新着の件数は **`Mail`** のみ表示）。会話を開いたまま **`Worktrees`** に切り替えられ、隠れている間は一覧の更新を休ませます。Telemetry 側の PC 版 **Worktrees** は、リポジトリ選択（**`All repos`** / 非表示は **`Hidden`**）と検索のすぐ下から日付ごとの枝の図を表示し、未コミットの変更は黄色い中抜きの丸と点線、詳細欄では分岐元・作業内容・担当エージェント・**`Git details`** を順に読めます。
+Mini Graph の下には、アイコンと小さい文字の **`Mail`** タブと **`Worktrees`** タブがあります（新着の件数は **`Mail`** のみ表示）。会話を開いたまま **`Worktrees`** に切り替えられ、隠れている間は一覧の更新を休ませます。**Worktrees** は、誰が・何の仕事をして・今どこまで進んだかを見る画面です。worktree は同じ Git リポジトリから作るもう 1 つの作業フォルダーで、branch は別になり、複数のエージェントが同時に作業しても互いのファイルを上書きしません。進行中の作業は状態別（**`Needs you`** 確認待ち / **`Working`** 作業中 / **`Idle`** 待機中 / **`Uncommitted`** 未コミットの変更あり）に並び、右端には commit の到達状態が出ます。**`Local`** はこのパソコンにしかない変更（未コミット、リモートなし、またはリモートへ未 push の commit）、**`Pushed`** はリモート（GitHub 等）の既定以外の branch や未 merge の PR に push 済みで既定の branch にはまだ入っていない commit、既定の branch 名（`main` なら **`Main`**、`master` なら **`Master`**）はリモートの既定 branch や merge 済み PR に入っている commit、**`Unknown`** はリモート状態を取得できない、または探索範囲外で判定できない commit です。担当のいない項目や多い分は日ごとの **`N more branches`**（展開後は **`Show fewer branches`**）に畳まれます。リポジトリ選択（**`All repos`** / 非表示は **`Hidden`**）と検索の下に日付ごとの branch の図が並び、未コミットの変更は黄色い中抜きの丸と点線で示されます。詳細欄では分岐元の branch・作業内容・担当エージェント・**`Git details`** を順に確認できます。
 
 ## ORRERY Mail
 
@@ -780,6 +780,7 @@ Settings の先頭にある **Text size** で、Agents、Reader、Terminal、右
 
 ほかに次の区画があります。
 
+- **Worktrees** の **`Translate titles`**（対応する Telemetry でのみ表示。ネイティブ Windows は非対応、WSL の Windows は可）: 既定はオフです。オンにしてプロバイダー（**`Claude`** / **`Codex`** / **`Local`** / **`DeepSeek`** / **`OpenCode Go`**）とモデル（推奨に **`Default`**）を選び **`Use model`** を押すと、画面内の Worktrees の題をブラウザー言語（日本語・英語のみ）に訳します。翻訳は選んだサービスの枠（使用量）を使い、見るだけのスマホで開いても未訳があれば 1 回動きます。送信先は画面に表示され、設定は開いているウィンドウ間で同期されます。
 - **Browser**: My Browser に使うブラウザー（Chrome・Brave・Edge）と、ego lite の profile を選びます（[Computer use](computer-use.md#new-agent)）。
 - **Protected folders**: 予約が要るフォルダーを確かめ、足し、外します。次のツール呼び出しから効き、agent の再起動は要りません（[ファイル予約](file-reservations.md)）。
 - **Terminal** の **Selected pane actions**: 選択中の pane（`<session> · <paneId>`）について、端末サイズを ORRERY 側で握るか tmux 側に追従するか（`FOLLOW · Claim terminal size` / `CLAIMED · Release to follow`）を切り替え、外部端末（Mac は `GHOSTTY`、Windows は `WIN TERMINAL`）で開けます。対話端末が無ければ自動で Claim、あれば Follow になり、手動で選んだ状態が優先します（pane 未選択時はボタンを隠します）。
@@ -848,4 +849,4 @@ Codex App runtime には tmux pane がないため、cockpit terminal から入�
 
 ## モデルを読み込む・メモリから外す
 
-**Machine resources and agent browsers** を開き、対象の PC とモデルを選びます。**Load** で読み込み、**Unload** でメモリから外します。確認画面で、ほかに外れるモデルや使用中のエージェントを確認してから実行してください。接続先の Telemetry とモデルサーバーが操作に対応している必要があります。ボタンがないときはモデル名の下の説明を確認してください。
+**Machine resources and agent browsers** を開き、対象の PC とモデルを選びます（未読込のモデルは **`Not loaded · N`** に畳まれます）。**`Load`** / **`Unload`** を押すと確認画面に同時に止まるモデル（**`Stops …`**）・注意・所要時間の目安（`About … · last …s`）が出て、**`Confirm`**（戻るなら **`Back`**）で実行します。読めない GPU の値は **`—`** で表示し、操作できない行にはボタンの代わりに理由（`Manual load unsupported` など）が出ます。

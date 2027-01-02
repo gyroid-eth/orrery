@@ -69,7 +69,7 @@ To revert, set the field to `false` or remove it, also remove any explicit `--en
 
 Switching **Send from phone** switches this backend's adapter at once (no restart) and writes the same value to `enable_mobile_terminal` above, keeping every other key. If the file cannot be read as JSON it is left untouched and the switch lasts for this run only. A change made in a terminal (`agentstack-mobile off`) reaches the adapter and `enable_mobile_terminal` the next time Settings is opened. While a reader started by hand holds 8781 (the section says **MANUAL**), and until Settings has been used once, `enable_mobile_terminal` stays as you set it, so people who use Terminal with a hand-started reader see no change after updating.
 
-In demo mode, you can still set up phone access and change the owner or address under **Phone**. Demo mode hides the Tailscale login, phone address and Serve URL and masks what you type. Without Telemetry the section says that agentstack-mobile was not found. For the steps and limits see the [Telemetry phone guide](mobile.md#turn-it-on-from-cockpit-settings).
+You can set up and update **Phone** in **Demo mode** ([Demo mode](#demo-mode)). Without Telemetry the section says that agentstack-mobile was not found. For the steps and limits see the [Telemetry phone guide](mobile.md#turn-it-on-from-cockpit-settings).
 
 ### Desktop app environment
 
@@ -208,9 +208,9 @@ On a shared Mac, during screen sharing, or with confidential sessions, consider 
 - Do not screen-share while the mail rail and terminal are showing
 - For screen sharing and recordings, use demo mode
 
-Demo mode (Demo mode in Settings, or `?demo=1` in the URL; `?demo=0` turns it off for that page) masks your user name and machine name on screen with the same number of `*`. It masks the user name inside a home path (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`), in the form `<name>@`, and the machine name as a word of its own. The names come from the backend's `GET /telemetry/identity`, which reads them from `$HOME`, the login name and the host name (and, on WSL, the Windows user name); nothing is guessed. A name inside another word, and people's names written in text, are not masked. Only the display changes: agents, records and Mail stay as they are, and clicking a path or URL in a terminal, and copying, use the real values. A text field keeps its real value and shows a masked copy over it (sending, editing and copying use the real value). Nothing is shown until the names are known; if the backend cannot return them, the page stays hidden and shows the reason with Retry (choose "Open without demo mode" to see the page unmasked). The Settings switch is saved in browser `localStorage`.
+### Demo mode
 
-To hide other words too (a person's name written in Mail, a project name), add them, separated by `,`, under "Also mask these words" in Settings (saved in browser `localStorage`). They are hidden like the user name: the same number of `*`, in terminal contents too, and clicks and copies get the real text back. A word of letters and digits is hidden in any letter case, only as a whole word (`Kobo`, but not inside `kobold`). A word with any other character, such as Japanese, which has no spaces between words, is hidden wherever it appears (adding `ミラノ` also hides it in `ミラノさん`). One-character words are ignored. For one page you can also pass `?mask=word,word` in the URL, but a URL stays in history and in anything you share, so prefer the Settings field.
+For screen sharing and recordings, turn on **Demo mode** in Settings (or pass `?demo=1` in the URL; `?demo=0` turns it off for that page). Only configured words (under **Also mask these words**, comma-separated) along with your user name and machine name—and URLs and file paths when **Hide URLs and file paths** is on—are masked on screen. Names, portraits, images, and buttons stay visible and usable, and clicking and copying use the real values. The phone reader follows the desktop setting automatically (URL/path hiding applies to the cockpit only).
 
 For where data is saved and what remains after deletion, see also ["Data locations and uninstall" in Installation](install.md#data-locations-and-uninstall).
 
@@ -219,10 +219,6 @@ For where data is saved and what remains after deletion, see also ["Data locatio
 The backend refuses to bind to anything other than `127.0.0.1`, but there is no authentication inside localhost. Because access reaches terminal input, spawn, EXIT, filesystem directory listing, and the dashboard control proxy, do not expose it through a remote proxy or port forwarding.
 
 `/telemetry/fs/dirs` excludes hidden directories, but unlike the browser on the dashboard side, it has no root allowlist. Keep the localhost-only boundary.
-
-Enable **Hide URLs and file paths** to show URLs as `[URL]` and `file://` URLs, absolute paths, `~/` paths, and Windows paths as `[path]` in Demo mode. The terminal uses `<>` and `[]` and keeps the original cell positions for links and selections. The cockpit browser saves this preference. Quote paths that contain spaces in prose to mark their boundaries.
-
-An updated phone reader automatically follows Demo mode and the additional words enabled on the desktop. The URL and path setting applies to the cockpit. Turning the Settings switch off also unmasks the phone. Closing the desktop preserves the last explicit state; merely opening another ordinary, non-demo page does not clear it. URL `?demo=0` still affects that page only. Only display settings and the names needed for masking are shared, never drafts or histories. The phone keeps its draft and attachments open, and copying and sending use the original values. Update both components, then reload the active Demo desktop and phone once.
 
 ## Related documents
 
