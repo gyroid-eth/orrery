@@ -69,9 +69,11 @@ def open_video(cockpit,program='codex',*,paused=False):
       };
       const register=HTMLVideoElement.prototype.requestVideoFrameCallback;
       const draw=CanvasRenderingContext2D.prototype.drawImage;
-      window.cost=[0,0];window.videoReads=0;
+      window.cost=[0,0];window.videoReads=0;window.filmReads=0;
       CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
-        if(image instanceof HTMLVideoElement)videoReads++;
+        if(image instanceof HTMLVideoElement){
+          if(this.canvas.className==='conversation-video-frames')filmReads++;else videoReads++;
+        }
         return draw.call(this,image,...args);
       };
       HTMLVideoElement.prototype.requestVideoFrameCallback=function(fn){
@@ -234,33 +236,53 @@ def test_video_editor_scrub(cockpit):
     assert js('movie.paused&&layout()')==marked
 
 
+def select_interval(js,wait,start,end):
+    for name,t in [('from',start),('to',end)]:
+        js(f'movie.pause();movie.currentTime={t}')
+        wait(f"!movie.seeking&&Math.abs(movie.currentTime-{t})<.04")
+        js.press('.conversation-video-'+name)
+    wait("!!document.querySelector('.conversation-video-end').offsetWidth")
+
+
+def test_video_point_comment(cockpit):
+    js,wait,client,*_=cockpit
+    open_video(cockpit,paused=True)
+    wait("movie.readyState>=2&&!movie.seeking")
+    js("movie.currentTime=2.25")
+    wait("!movie.seeking")
+    js.press('.video-comment textarea')
+    client.call('Input.insertText',text='Keep this moment')
+    js.press('.conversation-pdf-region-add')
+    wait("document.querySelector('.conversation-video-pins button')?.title.endsWith('0:02.250')")
+    js.press('.conversation-video-pins button')
+    wait("document.querySelector('.video-comment textarea').value==='Keep this moment'")
+    assert js("document.querySelector('.conversation-video-strip').hidden&&movie.paused&&Math.abs(movie.currentTime-2.25)<.01")
+
+
 def test_video_drag_return(cockpit):
     open_video(cockpit)
     js,wait,client,_,_=cockpit
-    js("movie.pause()")
-    x,y,w=js("""(()=>{const r=document.querySelector('.conversation-video-range').getBoundingClientRect();
-        return [r.x,r.y+r.height/2,r.width]})()""")
-    def backtrack():
-        for kind,f in [('mousePressed',.2),('mouseMoved',.8),('mouseMoved',.2),('mouseReleased',.2)]:
-            client.call('Input.dispatchMouseEvent',type=kind,x=x+w*f,y=y,button='left',
-                        buttons=0 if kind=='mouseReleased' else 1,clickCount=1)
-    backtrack()
-    assert js("document.querySelector('.conversation-video-comment').disabled")
-    _drag(client,x+w*.3,y,x+w*.6,y)
-    wait("!movie.seeking")
-    backtrack()
-    assert js("document.querySelector('.conversation-video-start').textContent==='1.8s'")
-    assert js("document.querySelector('.conversation-video-end').textContent==='3.6s'")
+    select_interval(js,wait,1.8,3.6)
+    x,y=js("""(()=>{const r=document.querySelector('.conversation-video-start').getBoundingClientRect();
+        return [r.x+22,r.y+22]})()""")
+    for kind,dx in [('mousePressed',0),('mouseMoved',45),('mouseMoved',0),('mouseReleased',0)]:
+        client.call('Input.dispatchMouseEvent',type=kind,x=x+dx,y=y,button='left',
+                    buttons=0 if kind=='mouseReleased' else 1,clickCount=1)
+    assert js("document.querySelector('.conversation-video-start').title==='Start 1.8s'")
+    assert js("document.querySelector('.conversation-video-end').title.endsWith('3.6s')")
+    js.press('.conversation-video-play')
+    wait("!movie.paused&&movie.currentTime>=1.8")
+    wait("movie.paused&&Math.abs(movie.currentTime-3.6)<.15")
+    js("document.querySelector('.conversation-video-start').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))")
+    assert js("document.querySelector('.conversation-video-start').title==='Start 1.9s'")
 
 
 @pytest.mark.parametrize('hide',['background','reader'])
 def test_video_hidden_loop(cockpit,hide):
     open_video(cockpit)
     js,wait,client,_,_=cockpit
-    x,y,w=js("""(()=>{const r=document.querySelector('.conversation-video-range').getBoundingClientRect();
-        return [r.x,r.y+r.height/2,r.width]})()""")
-    _drag(client,x+w*.2,y,x+w*.8,y)
-    js.press('.conversation-video-loop')
+    select_interval(js,wait,1.2,4.8)
+    js.press('.conversation-video-play')
     wait("!movie.paused")
     js("window.restarts=0;movie.play=()=>{restarts++;return Promise.resolve()}")
     if hide=='background':
@@ -301,7 +323,7 @@ def test_video_pins(cockpit,program):
                 js('window.dropPresentation=true')
             if program=='dsh':
                 js('window.stalePresentation=true')
-            js('movie.currentTime=3.31')
+            js('movie.currentTime=3.34')
             wait('!movie.seeking')
             if program=='codex':
                 # Reproduce the Mac ordering, even if the native event ran first.
@@ -311,14 +333,11 @@ def test_video_pins(cockpit,program):
             js("""(()=>{const speed=document.querySelector('.conversation-video-speed');
               speed.value='1.5';speed.dispatchEvent(new Event('change'));})()""")
             assert js("movie.playbackRate===1.5")
-            x,y,w=js("(()=>{let r=document.querySelector('.conversation-video-range').getBoundingClientRect();return [r.left,r.top+r.height/2,r.width]})()")
-            _drag(client,x+w*.9,y,x+w*.55,y)
+            select_interval(js,wait,3.3,5.4)
+            js.press('.conversation-video-start')
             wait("!movie.seeking && Math.abs(movie.currentTime-3.3)<.04")
             assert js("document.querySelector('.conversation-video-end').title.includes('5.')")
-            assert js('mediaReads===1&&videoReads===1')
-            js.press('.conversation-video-next')
-            js.press('.conversation-video-prev')
-            wait("!movie.seeking")
+            assert js('mediaReads===1&&videoReads===1&&filmReads<=12')
             if program=='hermes' and os.getenv('VIDEO_SHOT'):
                 Path(os.environ['VIDEO_SHOT']).write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
         js.press(pen)
@@ -349,7 +368,7 @@ def test_video_pins(cockpit,program):
     if program=='antigravity-cli':
         js.press(pen)
         before=js('videoReads')
-        js.press('.conversation-video-comment')
+        js.press('.video-comment textarea')
         wait("document.querySelector('.conversation-pdf-region-editor:not([hidden]) textarea')===document.activeElement")
         client.call('Input.insertText',text='Shorten this interval')
         js.press('.conversation-pdf-region-add')
