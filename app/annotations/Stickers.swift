@@ -98,6 +98,13 @@ final class StickerView: NSView {
     }
 }
 
+struct DisplayArea: Equatable {
+    let id: UInt32?
+    let frame: NSRect
+    let visible: NSRect
+    var scale: CGFloat = 1
+}
+
 final class StickerStack: NSObject {
     let header: NSPanel
     let fold = StickerAction("Fold all questions")
@@ -132,9 +139,19 @@ final class StickerStack: NSObject {
     private let earlier = StickerAction("Newer questions")
     private let later = StickerAction("Older questions")
     private(set) var visibleIDs = [String]()
-    private let displayNumber: NSNumber?
+    private var displayNumber: NSNumber?
+    private var homeTopLeft: NSPoint?
+    var displaysProvider: () -> [DisplayArea] = {
+        NSScreen.screens.compactMap { screen in
+            let area = screen.visibleFrame.insetBy(dx: 8, dy: 8)
+            guard area.width > 0, area.height > 0 else { return nil }
+            let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+            return DisplayArea(id: id, frame: screen.frame, visible: area, scale: screen.backingScaleFactor)
+        }
+    }
     var currentDisplay: UInt32? {
         (header.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+            ?? displayNumber?.uint32Value
     }
     private var visible: NSRect
     private let width: CGFloat
@@ -155,12 +172,32 @@ final class StickerStack: NSObject {
         ordered.reduce(header.frame.height) { $0 + (cards[$1.id]?.frame.height ?? 0) + 3 }
     }
 
-    init(items: [Note], agent: String?, screen: NSScreen, provider: String? = nil, store: PendingStickers? = nil, owner:UInt32? = nil) throws {
-        displayNumber = owner.map { NSNumber(value:$0) } ?? (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
-        visible = screen.visibleFrame.insetBy(dx: 8,dy: 8)
+    init(items: [Note], agent: String?, screen: NSScreen, provider: String? = nil, store: PendingStickers? = nil, owner:UInt32? = nil, displays: (() -> [DisplayArea])? = nil, restorePlacement: Bool = true) throws {
+        if let displays { displaysProvider = displays }
+        let saved = restorePlacement ? store?.loadPlacement() : nil
+        displayNumber = saved.map { NSNumber(value:$0.display) } ?? owner.map { NSNumber(value:$0) } ?? (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
+        let fallbackVisible = screen.visibleFrame.insetBy(dx: 8,dy: 8)
+        if let saved, let matched = displaysProvider().first(where: { $0.id == saved.display && $0.visible.width >= 330 }) {
+            visible = matched.visible
+        } else {
+            visible = fallbackVisible
+        }
+        if let saved {
+            homeTopLeft = NSPoint(x: saved.x, y: saved.y)
+            if let px = saved.placedX, let py = saved.placedY {
+                placed = NSPoint(x: px, y: py)
+            }
+        }
         width = min(402, visible.width)
         guard width >= 330 else { throw AnnotationError("Display too narrow for stickers") }
-        header = Overlay.panel(NSRect(x:visible.maxX-width-10,y:visible.maxY-54,width:width,height:42),
+        let initialOrigin: NSPoint
+        if let home = homeTopLeft {
+            let clamped = Self.clamp(NSRect(x: home.x, y: home.y - 42, width: width, height: 42), to: visible)
+            initialOrigin = clamped.origin
+        } else {
+            initialOrigin = NSPoint(x: visible.maxX - width - 10, y: visible.maxY - 54)
+        }
+        header = Overlay.panel(NSRect(origin: initialOrigin, size: NSSize(width: width, height: 42)),
                                title:"ORRERY stickers", passive:false)
         super.init()
         for (button,delta,symbol) in [(earlier,-1,"chevron.up"),(later,1,"chevron.down")] {
@@ -174,20 +211,58 @@ final class StickerStack: NSObject {
         bar.header = true
         bar.addSubview(fold)
         fold.invoke = { [weak self] in self?.toggleFold() }
-        bar.onMove = { [weak self] origin, _, _ in
+        bar.onMove = { [weak self] origin, pointer, ended in
             guard let self else { return }
             let before = self.header.frame
+            let displays = self.displaysProvider()
+            let minWidth = self.unfolded != nil ? before.width : self.width
+            let step = Self.dragHeaderFrame(NSRect(origin: origin, size: before.size),
+                                            pointer: pointer,
+                                            displays: displays,
+                                            minWidth: minWidth,
+                                            minHeight: before.height,
+                                            current: self.visible,
+                                            ended: ended,
+                                            preferred: self.displayNumber?.uint32Value)
             if self.unfolded != nil {
-                let frame = Self.clamp(NSRect(origin:origin,size:before.size),to:self.visible)
-                self.header.setFrameOrigin(frame.origin)
-                self.placed = frame.origin
+                self.header.setFrameOrigin(step.frame.origin)
+                self.placed = step.frame.origin
                 self.carried = true
+                if ended {
+                    if let target = step.display {
+                        self.visible = target.visible
+                        if let id = target.id { self.displayNumber = NSNumber(value: id) }
+                    }
+                    self.homeTopLeft = NSPoint(x: self.header.frame.minX, y: self.header.frame.maxY)
+                    self.savePlacement()
+                }
                 return
             }
-            self.arrange(at: NSPoint(x:origin.x,y:origin.y+before.height))
-            // Its folded place follows the stack that a person moves, not one that makes room.
-            if let place = self.placed {
-                self.placed = NSPoint(x:place.x+self.header.frame.minX-before.minX,y:place.y+self.header.frame.minY-before.minY)
+            let top = NSPoint(x: step.frame.minX, y: step.frame.maxY)
+            if ended {
+                if let target = step.display {
+                    self.visible = target.visible
+                    if let id = target.id { self.displayNumber = NSNumber(value: id) }
+                }
+                self.arrange(at: top)
+                self.homeTopLeft = NSPoint(x: self.header.frame.minX, y: self.header.frame.maxY)
+                if let place = self.placed {
+                    self.placed = NSPoint(x: place.x + self.header.frame.minX - before.minX,
+                                          y: place.y + self.header.frame.minY - before.minY)
+                }
+                self.savePlacement()
+            } else if displays.count <= 1 {
+                self.arrange(at: top)
+                if let place = self.placed {
+                    self.placed = NSPoint(x: place.x + self.header.frame.minX - before.minX,
+                                          y: place.y + self.header.frame.minY - before.minY)
+                }
+            } else {
+                self.moveUnclamped(to: top)
+                if let place = self.placed {
+                    self.placed = NSPoint(x: place.x + self.header.frame.minX - before.minX,
+                                          y: place.y + self.header.frame.minY - before.minY)
+                }
             }
         }
         bar.onClick = { [weak self] in
@@ -420,13 +495,81 @@ final class StickerStack: NSObject {
     private static func clamp(_ frame:NSRect, to bounds:NSRect) -> NSRect {
         var result = frame
         result.origin.x = max(bounds.minX,min(frame.minX,bounds.maxX-frame.width))
-        result.origin.y = min(bounds.maxY-frame.height,max(frame.minY,bounds.minY))
+        result.origin.y = max(bounds.minY,min(frame.minY,bounds.maxY-frame.height))
+        if frame.height > bounds.height { result.origin.y = bounds.maxY-frame.height }
         return result
     }
-    private func foldedFrame() -> NSRect {
+    static func targetDisplay(for pointer: NSPoint, header: NSRect, displays: [DisplayArea],
+                              minWidth: CGFloat, minHeight: CGFloat, preferred: UInt32?) -> DisplayArea? {
+        guard !displays.isEmpty else { return nil }
+        let usable = displays.filter { $0.visible.width >= minWidth && $0.visible.height >= minHeight }
+        let pool = usable.isEmpty ? displays : usable
+        let containing = pool.filter { $0.frame.contains(pointer) }
+        if let preferred, let match = containing.first(where: { $0.id == preferred }) { return match }
+        if let first = containing.first { return first }
+        var bestOverlap: CGFloat = 0
+        var best: DisplayArea?
+        for area in pool {
+            let intersection = area.frame.intersection(header)
+            let overlap = intersection.isNull ? 0 : intersection.width * intersection.height
+            if overlap > bestOverlap + 0.5 || (overlap > 0 && abs(overlap - bestOverlap) <= 0.5 && area.id == preferred) {
+                bestOverlap = overlap
+                best = area
+            }
+        }
+        if let best { return best }
+        let center = NSPoint(x: header.midX, y: header.midY)
+        return pool.min { a, b in
+            let da = hypot(a.frame.midX - center.x, a.frame.midY - center.y)
+            let db = hypot(b.frame.midX - center.x, b.frame.midY - center.y)
+            return da < db
+        }
+    }
+    static func dragHeaderFrame(_ proposed: NSRect, pointer: NSPoint, displays: [DisplayArea],
+                                minWidth: CGFloat, minHeight: CGFloat, current: NSRect,
+                                ended: Bool, preferred: UInt32?) -> (frame: NSRect, display: DisplayArea?) {
+        guard !displays.isEmpty else { return (clamp(proposed, to: current), nil) }
+        guard let target = targetDisplay(for: pointer, header: proposed, displays: displays,
+                                         minWidth: minWidth, minHeight: minHeight, preferred: preferred) else {
+            return (clamp(proposed, to: current), nil)
+        }
+        if ended || displays.count <= 1 {
+            return (clamp(proposed, to: target.visible), target)
+        }
+        var overlapping = displays.filter { $0.frame.intersects(proposed) || $0.id == target.id }
+        if overlapping.isEmpty { overlapping = [target] }
+        let minX = overlapping.map(\.visible.minX).min()!
+        let maxX = overlapping.map(\.visible.maxX).max()!
+        let minY = overlapping.map(\.visible.minY).min()!
+        let maxY = overlapping.map(\.visible.maxY).max()!
+        let envelope = NSRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        return (clamp(proposed, to: envelope), target)
+    }
+    private func savePlacement() {
+        guard let store, let id = displayNumber?.uint32Value else { return }
+        let home = homeTopLeft ?? NSPoint(x: header.frame.minX, y: header.frame.maxY)
+        store.savePlacement(PendingStickers.Placement(display: id, x: home.x, y: home.y,
+                                                      placedX: placed?.x, placedY: placed?.y))
+    }
+    private func moveUnclamped(to top: NSPoint) {
+        if header.frame.minX != top.x || header.frame.maxY != top.y {
+            header.setFrameTopLeftPoint(top)
+        }
+        var cursor = header.frame.minY
+        for id in visibleIDs {
+            guard let panel = cards[id] else { continue }
+            cursor -= 3
+            if id != lifted && (panel.frame.minX != top.x || panel.frame.maxY != cursor) {
+                panel.setFrameTopLeftPoint(NSPoint(x: top.x, y: cursor))
+            }
+            cursor -= panel.frame.height
+        }
+    }
+    private func foldedFrame(near reference: NSRect? = nil) -> NSRect {
         if let placed { return Self.clamp(NSRect(origin:placed,size:NSSize(width:92,height:42)),to:visible) }
-        return NSRect(x:header.frame.midX < visible.midX ? visible.minX : visible.maxX-92,
-                      y:header.frame.minY,width:92,height:42)
+        let frame = reference ?? header.frame
+        return NSRect(x:frame.midX < visible.midX ? visible.minX : visible.maxX-92,
+                      y:frame.minY,width:92,height:42)
     }
     private func toggleFold() {
         if let selected, models[selected]?.reply?.mayLeave() == false { return }
@@ -435,6 +578,7 @@ final class StickerStack: NSObject {
         stopTransition()
         // Reuse the header. Hiding panels keeps positions and drafts.
         if var frame = unfolded {
+            let wasCarried = carried
             if carried {
                 // Open away from the nearer side. arrange() keeps the cards on the screen.
                 let slot = header.frame
@@ -445,6 +589,10 @@ final class StickerStack: NSObject {
             header.setFrame(frame,display:false)
             configureHeader()
             arrange()
+            if wasCarried {
+                homeTopLeft = NSPoint(x: header.frame.minX, y: header.frame.maxY)
+                savePlacement()
+            }
             if header.isVisible {
                 for id in detached { cards[id]?.orderFrontRegardless() }
                 header.orderFrontRegardless()
@@ -993,23 +1141,31 @@ final class StickerStack: NSObject {
     }
 
     @objc private func changed(_ note:Notification) {
-        let areas = NSScreen.screens.map { $0.visibleFrame.insetBy(dx:8,dy:8) }
-            .filter { $0.width > 0 && $0.height > 0 }
+        let displays = displaysProvider()
+        let areas = displays.map(\.visible)
         guard !finished, let fallback = areas.first else { return }
         stopTransition()
         func area(for frame:NSRect) -> NSRect {
             areas.first { $0.contains(NSPoint(x:frame.midX,y:frame.midY)) } ?? fallback
         }
         let previous = visible
-        visible = NSScreen.screens.first {
-            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == displayNumber
-        }?.visibleFrame.insetBy(dx:8,dy:8) ?? area(for:header.frame)
+        let homeMatch = displays.first { $0.id == displayNumber?.uint32Value }
+        visible = homeMatch?.visible ?? area(for:header.frame)
         if let saved = unfolded {
-            unfolded = Self.clamp(saved,to:visible)
-            let slot = placed != nil || previous != visible ? foldedFrame() : nil
+            if let homeMatch, previous != visible, let home = homeTopLeft {
+                unfolded = Self.clamp(NSRect(x: home.x, y: home.y - saved.height, width: saved.width, height: saved.height), to: homeMatch.visible)
+            } else {
+                unfolded = Self.clamp(saved,to:visible)
+            }
+            let reference = homeMatch != nil && previous != visible && placed == nil ? unfolded : nil
+            let slot = placed != nil || previous != visible ? foldedFrame(near: reference) : nil
             header.setFrame(slot ?? Self.clamp(header.frame,to:visible),display:false)
         }
-        arrange()
+        if unfolded == nil, homeMatch != nil, previous != visible, let home = homeTopLeft {
+            arrange(at: home)
+        } else {
+            arrange()
+        }
         for id in detached {
             guard let panel = cards[id] else { continue }
             let frame = Self.clamp(panel.frame,to:area(for:panel.frame))

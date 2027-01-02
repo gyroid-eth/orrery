@@ -42,6 +42,7 @@ struct Tests {
                 try StickerInbox.relayWait(from:stream.fileHandleForReading,to:.nullDevice)
             }
             try geometry()
+            try multiMonitor()
             try lifecycle()
             try stickers(live: CommandLine.arguments.contains("--live"))
             print("PASS input, geometry and independent dismissal")
@@ -637,6 +638,167 @@ struct Tests {
         print("PASS arrivals, reorder, independent reply pins, anchored draft and overflow")
     }
 
+    static func multiMonitor() throws {
+        // Pure geometry across side-by-side (left/right), stacked (top/bottom),
+        // height mismatch, mixed scale, narrow display, and outer edges.
+        let primary = DisplayArea(id: 1,
+                                  frame: NSRect(x: 0, y: 0, width: 1440, height: 900),
+                                  visible: NSRect(x: 8, y: 8, width: 1424, height: 860),
+                                  scale: 2.0)
+        let rightTall = DisplayArea(id: 2,
+                                    frame: NSRect(x: 1440, y: -120, width: 1920, height: 1080),
+                                    visible: NSRect(x: 1448, y: -112, width: 1904, height: 1040),
+                                    scale: 1.0)
+        let leftNeg = DisplayArea(id: 3,
+                                  frame: NSRect(x: -1280, y: 120, width: 1280, height: 800),
+                                  visible: NSRect(x: -1272, y: 128, width: 1264, height: 760),
+                                  scale: 1.5)
+        let above = DisplayArea(id: 4,
+                                frame: NSRect(x: 0, y: 900, width: 1920, height: 1080),
+                                visible: NSRect(x: 8, y: 908, width: 1904, height: 1040),
+                                scale: 1.0)
+        let narrow = DisplayArea(id: 5,
+                                 frame: NSRect(x: 1440, y: 0, width: 300, height: 900),
+                                 visible: NSRect(x: 1448, y: 8, width: 284, height: 860),
+                                 scale: 1.0)
+
+        // Side-by-side right (mixed scale 2x -> 1x): seam straddle does NOT jump, release settles inside right.
+        let straddleRight = NSRect(x: 1260, y: 500, width: 402, height: 42)
+        let midRight = StickerStack.dragHeaderFrame(straddleRight, pointer: NSPoint(x: 1460, y: 520),
+                                                    displays: [primary, rightTall], minWidth: 402, minHeight: 42,
+                                                    current: primary.visible, ended: false, preferred: 1)
+        try check(midRight.frame == straddleRight && midRight.display?.id == 2, "seam jump dragging right")
+        let endRight = StickerStack.dragHeaderFrame(straddleRight, pointer: NSPoint(x: 1460, y: 520),
+                                                    displays: [primary, rightTall], minWidth: 402, minHeight: 42,
+                                                    current: primary.visible, ended: true, preferred: 1)
+        try check(endRight.frame == NSRect(x: rightTall.visible.minX, y: 500, width: 402, height: 42) && endRight.display?.id == 2,
+                  "release right did not settle inside target")
+
+        // Left negative coordinates + vertical height mismatch: no vertical/horizontal jump at seam.
+        let straddleLeft = NSRect(x: -180, y: 100, width: 402, height: 42)
+        let midLeft = StickerStack.dragHeaderFrame(straddleLeft, pointer: NSPoint(x: -10, y: 130),
+                                                   displays: [primary, leftNeg], minWidth: 402, minHeight: 42,
+                                                   current: primary.visible, ended: false, preferred: 1)
+        try check(midLeft.frame == straddleLeft && midLeft.display?.id == 3, "seam jump dragging left with offset")
+        let endLeft = StickerStack.dragHeaderFrame(straddleLeft, pointer: NSPoint(x: -10, y: 130),
+                                                   displays: [primary, leftNeg], minWidth: 402, minHeight: 42,
+                                                   current: primary.visible, ended: true, preferred: 1)
+        try check(endLeft.frame.minY == leftNeg.visible.minY && endLeft.frame.maxX <= leftNeg.visible.maxX && endLeft.display?.id == 3,
+                  "release left did not settle inside offset monitor")
+
+        // Top/bottom stacked monitors: smooth vertical crossing & settle.
+        let straddleUp = NSRect(x: 400, y: 880, width: 402, height: 42)
+        let midUp = StickerStack.dragHeaderFrame(straddleUp, pointer: NSPoint(x: 520, y: 910),
+                                                 displays: [primary, above], minWidth: 402, minHeight: 42,
+                                                 current: primary.visible, ended: false, preferred: 1)
+        try check(midUp.frame == straddleUp && midUp.display?.id == 4, "seam jump dragging up")
+        let endUp = StickerStack.dragHeaderFrame(straddleUp, pointer: NSPoint(x: 520, y: 910),
+                                                 displays: [primary, above], minWidth: 402, minHeight: 42,
+                                                 current: primary.visible, ended: true, preferred: 1)
+        try check(endUp.frame.minY == above.visible.minY && endUp.display?.id == 4,
+                  "release above did not settle inside upper monitor")
+
+        // Outer edge clamping prevents losing the stack off-screen.
+        let offRight = StickerStack.dragHeaderFrame(NSRect(x: 5000, y: 500, width: 402, height: 42),
+                                                    pointer: NSPoint(x: 5100, y: 520),
+                                                    displays: [primary, rightTall], minWidth: 402, minHeight: 42,
+                                                    current: primary.visible, ended: false, preferred: 2)
+        try check(offRight.frame.maxX == rightTall.visible.maxX, "outer edge failed to clamp")
+
+        // Narrow display is skipped when a wider display exists.
+        let skipNarrow = StickerStack.dragHeaderFrame(NSRect(x: 1460, y: 500, width: 402, height: 42),
+                                                      pointer: NSPoint(x: 1500, y: 520),
+                                                      displays: [primary, narrow], minWidth: 402, minHeight: 42,
+                                                      current: primary.visible, ended: true, preferred: 1)
+        try check(skipNarrow.display?.id == 1 && primary.visible.contains(skipNarrow.frame),
+                  "picked display too narrow for stack")
+
+        // Full off-screen StickerStack lifecycle: drag open, drag folded, unplug/reconnect, persist & reopen.
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("orrery-multimon-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        var activeDisplays = [primary, rightTall]
+        let store = try PendingStickers(display: 1, root: root)
+        let firstNote = Note(id: "m1", text: "Move me?", x: 0, y: 0)
+        var stack = try StickerStack(items: [firstNote], agent: "Agent", screen: screen,
+                                     store: store, owner: 1, displays: { activeDisplays })
+        let bar = stack.header.contentView as! StickerView
+        func dragHeader(to pointer: NSPoint, from: NSPoint? = nil, ended: Bool = true) {
+            let start = from ?? NSPoint(x: stack.header.frame.midX, y: stack.header.frame.midY)
+            bar.begin(start)
+            bar.move(pointer, ended: ended)
+        }
+
+        // Open drag from primary onto rightTall (mid-drag straddle then release).
+        let start = NSPoint(x: stack.header.frame.midX, y: stack.header.frame.midY)
+        let straddlePt = NSPoint(x: 1450, y: 500)
+        bar.begin(start)
+        bar.move(straddlePt, ended: false)
+        try check(stack.header.frame.minX < rightTall.visible.minX && stack.header.frame.maxX > rightTall.frame.minX,
+                  "open stack jumped instead of straddling seam")
+        let dropPt = NSPoint(x: 2000, y: 500)
+        bar.move(dropPt, ended: true)
+        try check(rightTall.visible.contains(stack.header.frame), "open stack did not settle on right monitor")
+        let savedAfterOpen = store.loadPlacement()
+        try check(savedAfterOpen?.display == 2, "placement did not record moved monitor")
+        let openHeaderFrame = stack.header.frame
+
+        // New sticker arriving while open stays on rightTall.
+        try stack.prepend([Note(id: "m2", text: "Second?", x: 0, y: 0)], agent: "Agent")
+        try check(rightTall.visible.contains(stack.header.frame) &&
+                  stack.visibleIDs.allSatisfy { rightTall.visible.contains(stack.cards[$0]!.frame) },
+                  "new card did not appear on moved monitor")
+
+        // Unplug rightTall -> falls back inside primary; reconnect rightTall -> returns to saved spot on rightTall.
+        activeDisplays = [primary]
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        try check(primary.visible.contains(stack.header.frame), "unplug did not bring open stack to remaining monitor")
+        activeDisplays = [primary, rightTall]
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        try check(rightTall.visible.contains(stack.header.frame) && stack.header.frame.minX == openHeaderFrame.minX,
+                  "reconnect did not restore open stack to moved monitor")
+
+        // Fold, drag folded chip onto leftNeg (negative coordinates), release, then unfold on leftNeg.
+        activeDisplays = [primary, rightTall, leftNeg]
+        stack.fold.performClick(nil)
+        try check(bar.compact, "stack did not fold")
+        dragHeader(to: NSPoint(x: -300, y: 400))
+        try check(bar.compact && leftNeg.visible.contains(stack.header.frame), "folded stack did not move to left monitor")
+        let foldedLeft = stack.header.frame
+        // Unplug leftNeg while folded -> visible on primary; reconnect -> exact spot on leftNeg.
+        activeDisplays = [primary, rightTall]
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        try check(primary.visible.contains(stack.header.frame), "unplug did not bring folded stack to remaining monitor")
+        activeDisplays = [primary, rightTall, leftNeg]
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        try check(stack.header.frame == foldedLeft, "reconnect did not restore folded stack")
+
+        bar.onClick?()
+        try check(!bar.compact && leftNeg.visible.contains(stack.header.frame),
+                  "unfolding after folded drag did not open on left monitor")
+        let savedLeft = store.loadPlacement()
+        try check(savedLeft?.display == 3, "placement did not persist left monitor after fold move")
+        let reopenedFrame = stack.header.frame
+        stack.finish("test")
+
+        // Reopen / restart with the same store -> restores onto leftNeg at saved position.
+        stack = try StickerStack(items: [Note(id: "m3", text: "After reopen?", x: 0, y: 0)], agent: "Agent",
+                                 screen: screen, store: store, owner: 1, displays: { activeDisplays })
+        try check(leftNeg.visible.contains(stack.header.frame) &&
+                  stack.header.frame.minX == reopenedFrame.minX &&
+                  stack.visibleIDs.allSatisfy { leftNeg.visible.contains(stack.cards[$0]!.frame) },
+                  "reopened stack did not restore onto saved monitor")
+        stack.finish("test")
+
+        // Corrupt placement file is ignored safely.
+        let corrupt = root.appendingPathComponent("1.placement")
+        try Data("not-json".utf8).write(to: corrupt)
+        try check(store.loadPlacement() == nil, "corrupt placement accepted")
+        try Data(#"{"display":2,"x":1e309,"y":0}"#.utf8).write(to: corrupt)
+        try check(store.loadPlacement() == nil, "invalid placement accepted")
+        print("PASS multi-monitor drag, seam stability, unplug/reconnect and persistence")
+    }
+
     static func stickers(live: Bool) throws {
         let line = "2行に折り返す長めの質問です。この内容で進めますか？"
         let payload = #"{"display":0,"seconds":5,"items":[{"id":"one","text":"\#(line)","eventID":"42","eventTime":"2026-01-02T12:00:00Z"},{"id":"two","text":"\#(line)"},{"id":"three","text":"短い質問"},{"id":"four","text":"\#(line)"}]}"#
@@ -832,9 +994,12 @@ struct Tests {
         filing.send("?",text:"Yes",files:[["path":"/tmp/notes.txt","sourceVersion":"1:2:0:4:5"]]) { told = $0 }
         try check(carried == 1 && told == "refused" && filing.reason == "notes.txt is empty.","a refused file must say why")
         peerStack.finish("test")
-        let loose = try StickerStack(items:[items[0],items[2]],agent:"Agent",screen:screen)
+        let area = screen.visibleFrame.insetBy(dx:8,dy:8)
+        let sole = DisplayArea(id: (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
+                               frame: screen.frame, visible: area, scale: screen.backingScaleFactor)
+        let loose = try StickerStack(items:[items[0],items[2]],agent:"Agent",screen:screen, displays: { [sole] })
         let chip = loose.header, handle = chip.contentView as! StickerView
-        let area = screen.visibleFrame.insetBy(dx:8,dy:8), home = chip.frame
+        let home = chip.frame
         loose.fold.performClick(nil)
         let edge = chip.frame
         try check(edge.maxX == area.maxX && edge.minY == home.minY,"an unmoved stack folds to the nearest edge")

@@ -192,10 +192,18 @@ final class PendingStickers {
         var terminal: String?
         var unconfirmed: Bool?
     }
+    struct Placement: Codable, Equatable {
+        let display: UInt32
+        let x: CGFloat
+        let y: CGFloat
+        var placedX: CGFloat?
+        var placedY: CGFloat?
+    }
 
     static let root = URL(fileURLWithPath:NSHomeDirectory())
         .appendingPathComponent("Library/Application Support/com.orrery.app/StickerState")
     private let file: URL
+    private let placementFile: URL
     private let key: SymmetricKey
     private let lock: FileHandle
     private let context: Data
@@ -209,6 +217,7 @@ final class PendingStickers {
         guard lstat(root.path,&info) == 0, info.st_uid == getuid(),
               info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o077 == 0 else { throw failure }
         file = root.appendingPathComponent("\(display).pending")
+        placementFile = root.appendingPathComponent("\(display).placement")
         context = Data("stickers-v1-\(display)".utf8)
         let flags = O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_EXLOCK
         let owner = open(file.path+".lock",flags | O_CREAT | O_NONBLOCK,0o600)
@@ -281,5 +290,31 @@ final class PendingStickers {
             throw AnnotationError("Cannot encrypt pending stickers")
         }
         try bytes.write(to:file,options:.atomic)
+    }
+
+    func loadPlacement() -> Placement? {
+        var info = stat()
+        guard lstat(placementFile.path,&info) == 0, info.st_uid == getuid(),
+              info.st_mode & S_IFMT == S_IFREG, info.st_size > 0, info.st_size <= 4096,
+              let data = try? Data(contentsOf:placementFile),
+              let placement = try? JSONDecoder().decode(Placement.self,from:data),
+              placement.x.isFinite, placement.y.isFinite,
+              placement.placedX.map(\.isFinite) ?? true,
+              placement.placedY.map(\.isFinite) ?? true
+        else { return nil }
+        return placement
+    }
+
+    func savePlacement(_ placement:Placement) {
+        guard placement.x.isFinite, placement.y.isFinite,
+              placement.placedX.map(\.isFinite) ?? true,
+              placement.placedY.map(\.isFinite) ?? true,
+              let data = try? JSONEncoder().encode(placement) else { return }
+        do {
+            try data.write(to:placementFile,options:.atomic)
+            _ = chmod(placementFile.path,0o600)
+        } catch {
+            NSLog("Could not save sticker placement")
+        }
     }
 }

@@ -197,7 +197,8 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 // A close hint must never start a display or replay unrelated cards.
                 if restore != nil && !input.isEmpty { inbox.closeList(); exit(0) }
                 let store = try PendingStickers(display:owner)
-                let stack = try StickerStack(items:[],agent:nil,screen:screen,store:store,owner:owner)
+                let stack = try StickerStack(items:[],agent:nil,screen:screen,store:store,owner:owner,
+                                             restorePlacement:restore != nil || request.display == 0)
                 self.stack = stack
                 stack.report = { [weak self] event in
                     guard let self else { return }
