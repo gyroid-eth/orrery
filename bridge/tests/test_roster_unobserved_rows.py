@@ -46,7 +46,7 @@ const document={dispatchEvent(){}};
 class CustomEvent{constructor(type,init){this.type=type;this.detail=init&&init.detail;}}
 const rosterTag={hidden:true,textContent:''},agentDot={className:''};
 let lastAgentsRawText='',lastAgentsStateSig='',peerSnapshotRev=0;
-function noteBackendBoot(){}
+function noteUiVersions(){}
 function noteStartupAgentsReady(){}
 function pruneRetiredPins(answer){return new Set(answer.retired||[]);}
 function prepareRosterRow(agent){return agent;}

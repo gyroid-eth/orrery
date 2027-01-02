@@ -9041,6 +9041,8 @@ async def revalidate_static(request: web.Request, handler):
     if "Cache-Control" not in response.headers:
         response.headers["Cache-Control"] = "no-cache"
     response.headers["X-Orrery-Boot"] = BACKEND_BOOT_ID
+    if request.path == "/telemetry/agents" and BACKEND_COMMIT:
+        response.headers["X-Orrery-Commit"] = BACKEND_COMMIT
     return response
 
 
