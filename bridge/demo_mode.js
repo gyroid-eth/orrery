@@ -35,7 +35,7 @@
   const WORDS_KEY='orrery.demo-mask-words.v1';
   const LOCATIONS_KEY='orrery.demo-mask-locations.v1';
   const bootstrap=window.OrreryDemoBootstrap||null;
-  const ATTRIBUTES=['title','aria-label','aria-description','alt','placeholder','data-tip','data-tooltip','data-title'];
+  const ATTRIBUTES=['title','aria-label','aria-description','alt','placeholder','data-tip','data-tooltip','data-title','data-text'];
   const SKIP=new Set(['SCRIPT','STYLE','NOSCRIPT','TEXTAREA']);
   const IDENTITY_TIMEOUT_MS=5000;
 

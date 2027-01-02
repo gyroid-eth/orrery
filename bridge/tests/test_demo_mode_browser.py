@@ -335,6 +335,19 @@ def test_a_dom_copy_restores_each_node_at_its_own_place():
                           "/Users/****/x /Users/anne/x and /Users/anne/a"]
 
 
+def test_loading_animation_tracks_masked_model_name():
+    with browser() as (go, js):
+        open_demo(go, js, "demo=1&mask=Orchid")
+        js("""window.band=document.body.appendChild(document.createElement('span'));
+            band.className='working-band';
+            band.innerHTML='<span data-text="Loading Orchid"></span>'""")
+        assert wait(js, "band.firstChild.dataset.text==='Loading ******'")
+        js("band.firstChild.dataset.text='Loading Orchid 2'")
+        assert wait(js, "band.firstChild.dataset.text==='Loading ****** 2'")
+        js("OrreryDemo.refresh({on:false})")
+        assert js("band.firstChild.dataset.text") == "Loading Orchid 2"
+
+
 def test_fields_show_the_mask_and_keep_the_real_value():
     """P2-2: a restored draft holding a home path and the host name."""
     with browser() as (go, js):
