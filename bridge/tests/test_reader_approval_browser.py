@@ -383,6 +383,10 @@ def test_desktop_codex_approval_uses_exact_pane_choices(approval_browser, text, 
 @pytest.mark.parametrize('reply_first', [False, True])
 def test_permission_redraw_during_click(approval_browser, changed, reply_first):
     js,wait,client,pane,_=approval_browser
+    # The initial ready can precede tracing. Press a request shown after tracing starts.
+    request=MCP.replace('message_id: 9','message_id: 17')
+    pane.change(request)
+    wait("document.querySelector('.reader-approval-full').textContent.includes('message_id: 17')")
     js("document.querySelector('.reader-approval-toggle').click()")
     wait("!!document.querySelector('.reader-approval-choice.is-once:enabled')")
     x,y=js("""(()=>{
@@ -395,7 +399,7 @@ def test_permission_redraw_during_click(approval_browser, changed, reply_first):
         return [box.x+box.width/2,box.y+box.height/2];
     })()""")
     client.call('Input.dispatchMouseEvent',type='mousePressed',x=x,y=y,button='left',clickCount=1)
-    pane.change(MCP.replace('message_id: 9','message_id: 10') if changed else MCP)
+    pane.change(MCP if changed else request)
     wait("!!window.heldCheck")
     assert js("heldCheck.token!==approvalTrace.at(-1).token") is changed
     if reply_first:

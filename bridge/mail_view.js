@@ -999,23 +999,15 @@ const tabKey='oc-mail-rail-worktrees';
 let supported=false, workSession=null, newMail=0, preferWork=false;
 try{preferWork=localStorage.getItem(tabKey)==='1';}catch{}
 
-function badge(tab,count){
-  const mark=tab.lastElementChild, value=count>99?'99+':String(count);
+function mailBadge(count){
+  const mark=mailTab.lastElementChild, value=count>99?'99+':String(count);
   if(mark.textContent===value)return;
   mark.textContent=value;
   mark.hidden=!count;
-  mark.title=tab===mailTab?'New mail':'Your turn';
-}
-function updateTurns(){
-  if(!supported)return;
-  let count=0;
-  for(const a of liveRosterAgents)if(a.running)count+=a.open_stickers?.count||0;
-  for(const a of peerSnapshot()?.agents||[])if(a.isLocal===false&&a.running&&a.shareable!==false&&!a.synthetic)
-    count+=a.open_stickers?.count||0;
-  badge(workTab,count);
+  mark.title='New mail';
 }
 function arrived(count){
-  if(count&&workSelected())badge(mailTab,newMail+=count);
+  if(count&&workSelected())mailBadge(newMail+=count);
 }
 function workSelected(){return !!jobs&&!jobs.hidden;}
 function sizeWork(){
@@ -1061,7 +1053,7 @@ function selectRail(work,remember=true){
     if(!filterEl.hidden)setFilterOpen(false);
   }else{
     syncWork(true);
-    badge(mailTab,newMail=0);
+    mailBadge(newMail=0);
   }
   if(remember){
     preferWork=work;
@@ -1095,7 +1087,6 @@ function refreshTabs(){
 function worktreesAvailable(value){
   if(supported===value||!tabs)return;
   supported=value;
-  updateTurns();
   refreshTabs();
 }
 if(tabs){
@@ -1113,8 +1104,6 @@ if(tabs){
   for(const event of ['visibilitychange','oc:planetarium-opened','oc:planetarium-closed'])
     document.addEventListener(event,syncWork);
   document.addEventListener('oc:right-text-size',sizeWork);
-  for(const event of ['oc:agents','oc:peer-preview-data','oc:peer-preview-changed'])
-    document.addEventListener(event,updateTurns);
 }
 const phoneLauncher=document.createElement('button');
 phoneLauncher.type='button';
