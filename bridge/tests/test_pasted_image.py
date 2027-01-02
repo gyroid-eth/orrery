@@ -213,7 +213,7 @@ def test_paste_storage_failure_and_demo(cockpit):
       else document.head.appendChild(Object.assign(document.createElement('script'),{src:'demo_mode.js'}));
       true""")
     wait("document.documentElement.dataset.demo==='on'")
-    assert js("""!document.querySelector('#promptFiles').innerHTML.includes('shot.png')&&
+    assert js("""document.querySelector('#promptFiles img')?.naturalWidth>0&&
       !!document.querySelector('.pasted-panel:not([hidden])')&&
       getComputedStyle(document.querySelector('.pasted-panel')).display!=='none'""")
     assert js("!!document.querySelector('#promptFiles [role=button]')")
@@ -231,10 +231,8 @@ def test_paste_storage_failure_and_demo(cockpit):
     js("OrreryDemo.refresh({on:false,identity:{},words:[]});true")
     wait("!!document.querySelector('#promptFiles img')")
     assert js("pinDeck.reader.notes[0].comment==='Check contrast'")
-    # The standalone ?demo=1 sample page remains blocked.
     js("window.OrreryDemoBootstrap=true;OrreryPastedImage.open(promptFiles.entries[0],null);true")
-    assert js("document.querySelector('.pasted-panel').hidden")
-    js("window.OrreryDemoBootstrap=false;true")
+    wait("panel('.conversation-preview-image')?.naturalWidth>0")
 
 
 def test_pasted_partial_receipt(cockpit):

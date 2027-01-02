@@ -32,7 +32,7 @@
     const create=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text!==undefined)el.textContent=text;return el;};
     function setLabel(el,text){
       el.textContent=text;
-      if(el.classList.contains('conversation-preview-title')&&!root.OrreryDemo?.on)el.title=text;
+      if(el.classList.contains('conversation-preview-title'))el.title=text;
     }
     const fileLabel=(tag,cls,text)=>{const el=create(tag,cls);el.dataset.demoPath='';setLabel(el,text);return el;};
     const button=(cls,text,action)=>{const el=create('button','cockpit-control conversation-action '+cls,text);el.type='button';el.addEventListener('click',action);return el;};

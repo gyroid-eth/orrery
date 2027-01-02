@@ -83,10 +83,9 @@ window.OrreryPastedImage=(()=>{
   }
   function close(){serial++;viewer?.close();active=null;}
   async function open(entry,icon,note){
-    if(window.OrreryDemoBootstrap)return;
     close();
     const turn=serial,owner=pastedOwner(),agent=activeSession();
-    const current=()=>turn===serial&&!window.OrreryDemoBootstrap&&promptFiles.entries.includes(entry)&&owner===pastedOwner();
+    const current=()=>turn===serial&&promptFiles.entries.includes(entry)&&owner===pastedOwner();
     try{
       if(!await conversationView.ready()||!current()||!owner||!await pinDeck.whenRestored()||!current())
         throw Error('Open the original conversation to add notes.');

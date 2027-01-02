@@ -105,7 +105,6 @@ export function mount({body,data,read,stage,edit,live}){
       }).join(' · ').slice(0,800);
       stage({heading,text:heading+'  '+text,documentToken});
     };
-    if(window.OrreryDemo?.on)window.OrreryDemo.maskContent(bar);
   }
   function draw(){
     const top=scroll.scrollTop,left=scroll.scrollLeft;
@@ -144,7 +143,6 @@ export function mount({body,data,read,stage,edit,live}){
     };
     table.onpointercancel=()=>{drag=null;if(due)void run();};
     scroll.replaceChildren(table);paintPins();scroll.scrollTop=top;scroll.scrollLeft=left;
-    if(window.OrreryDemo?.on)window.OrreryDemo.maskContent(frame);
   }
   function later(){
     clearTimeout(timer);

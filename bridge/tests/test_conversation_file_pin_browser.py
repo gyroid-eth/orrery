@@ -266,7 +266,7 @@ def test_hiding_locations_hides_each_pinned_name_and_never_brings_one_back(cockp
         pin(js, wait, index)
         assert js("""(()=>{const open=document.querySelector('.conversation-file-pin button');
             return [open.textContent,open.title,open.getAttribute('aria-label')];})()""") == [
-            '[path]', 'Open pinned file', 'Open pinned file']
+            '[path]', '[path]', '[path]']
         assert 'Research' not in js("document.querySelector('.conversation-file-pin').outerHTML")
 
 

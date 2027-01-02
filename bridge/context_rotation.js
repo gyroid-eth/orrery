@@ -52,8 +52,7 @@
   }
 
   function shown(value) {
-    const text = String(value == null || value === '' ? 'Unknown' : value);
-    return window.OrreryDemo?.mask(text) ?? text;
+    return String(value == null || value === '' ? 'Unknown' : value);
   }
 
   function node(tag, text) {

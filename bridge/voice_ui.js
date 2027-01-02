@@ -332,7 +332,7 @@
     for(const [label,value] of sections){
       const row=document.createElement('div'),title=document.createElement('strong');
       title.textContent=label;
-      row.append(title,document.createTextNode('\n'+OrreryDemo.mask(value)));
+      row.append(title,document.createTextNode('\n'+value));
       facts.append(row);
     }
     infoButton.hidden=false;
@@ -539,7 +539,7 @@
     if(key===last?.key)return;
     floor={...next,key};
     const {to,now,talking,waiting,awaited,unsent,shown,same,quiet}=next;
-    const label=name=>OrreryDemo.mask(remoteTabs.get(name)?.name??name);
+    const label=name=>remoteTabs.get(name)?.name??name;
     const box=node=>node.getBoundingClientRect();
     dock.toggleAttribute('data-same',same);
     dock.toggleAttribute('data-quiet',quiet);
@@ -640,7 +640,7 @@
     dock.toggleAttribute('data-paused',!!paused||!!live?.resting);
     el('Status').textContent=state;
     el('Status').toggleAttribute('data-long',state.length>9);
-    el('Caption').textContent=OrreryDemo.mask(text);
+    el('Caption').textContent=text;
     speaking=state==='Speaking';
     el('ManualStop').hidden=!speaking||live?.aec!==false;
     play.hidden=!paused&&!live?.resting&&(!!live?.talk||speaking||!live?.ready);
@@ -727,9 +727,9 @@
     refused=!!place;
     if(!refusal)return;
     if(place){
-      const chosen=promptRecipients.names,mask=name=>OrreryDemo.mask(name);
-      const from=place.session,to=chosen.length?chosen.map(mask).join(', '):activeSession()&&mask(activeSession());
-      const text=(from&&to&&!chosen.length?`Not sent. The recipient changed from ${mask(from)} to ${to}. `:
+      const chosen=promptRecipients.names;
+      const from=place.session,to=chosen.length?chosen.join(', '):activeSession();
+      const text=(from&&to&&!chosen.length?`Not sent. The recipient changed from ${from} to ${to}. `:
         'Not sent. You switched agents after speaking. ')+
         (to?`To send to ${to}, click the text box, then press Enter.`:'Open an agent, click the text box, then press Enter.');
       const message=document.getElementById('promptVoiceRefusalMsg');
@@ -743,7 +743,7 @@
     showRefusal(true);
     if(refused)return;
     const to=promptRecipients.names.length?promptRecipients.names:[activeSession()].filter(Boolean);
-    showToast('Not sent. The recipient changed.'+(to.length?` Press Enter to send to ${to.map(name=>OrreryDemo.mask(name)).join(', ')}.`:''),true);
+    showToast('Not sent. The recipient changed.'+(to.length?` Press Enter to send to ${to.join(', ')}.`:''),true);
   }
   // Words said to another agent start a new draft, and the earlier one goes to the
   // history. A draft with files, or one the person typed or changed, stays in place.
@@ -1360,7 +1360,7 @@
     if(follow.current===lane)follow.current=undefined;
     keepDraft(lane.name,lane.outbox?.text);
     cancelDelivery(lane);
-    showToast(OrreryDemo.mask(lane.name)+' · '+note,true);
+    showToast(lane.name+' · '+note,true);
   }
 
   // Nothing said is lost. Unsent words wait in the editor for the person. Like
@@ -1369,7 +1369,7 @@
     if(!text)return;
     const draft=promptInput.value;
     addSpoken(text,{session:at,revision:promptRecipientRevision},/\s$/.test(draft)?'':' ');
-    showToast('Not sent'+(name?' to '+OrreryDemo.mask(name):'')+' · Kept in the editor',true);
+    showToast('Not sent'+(name?' to '+name:'')+' · Kept in the editor',true);
   }
 
   // Run before every microphone frame, so the gateway learns of a pane switch
@@ -1430,7 +1430,7 @@
     const refuse=(reason='Check agent name')=>{
       const note='Not sent · '+reason;
       display('Listening',note);
-      showToast(OrreryDemo.mask(note),true);
+      showToast(note,true);
       return true;
     };
     const comma=words.search(/[,、]/);
@@ -1508,7 +1508,7 @@
     if(!session.lane)return display(state,text);
     const front=session.follow?.current===session;
     if(front&&!session.speech)display(state,text);
-    else if(!front&&/^(Not sent|Check|Use text)/.test(text))showToast(OrreryDemo.mask(session.name)+' · '+text,true);
+    else if(!front&&/^(Not sent|Check|Use text)/.test(text))showToast(session.name+' · '+text,true);
   }
 
   // Read aloud after the agent's name before a Japanese reply. Never shown.

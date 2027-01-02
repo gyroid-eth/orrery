@@ -37,7 +37,8 @@
   function add(file){
     const node=document.createElement('div'),entry={file,node};
     node.className='file-tab session-label';
-    const open=entry.open=button('file-text',root.OrreryDemo?.on?'Open file tab':file.label,e=>activate(entry,e));
+    const open=entry.open=button('file-text',file.label,e=>activate(entry,e));
+    open.dataset.demoPath='';
     entry.caption=withText(open,file.label);
     open.onkeydown=e=>{if(e.key==='Delete'){e.preventDefault();remove(entry);}};
     const mark=document.createElement('span');mark.className='split-mark';mark.textContent='⊞';

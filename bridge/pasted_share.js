@@ -9,7 +9,7 @@ window.OrreryPasteShare=(()=>{
   let live=null,applying=false;
   const parked=new Map();
   function context(){
-    if(!window.pinDeck||!window.OrreryInk||document.hidden||window.OrreryDemoBootstrap||
+    if(!window.pinDeck||!window.OrreryInk||document.hidden||
        activeRemoteTab()||!pinDeck.owner())return;
     const session=activeSession(),row=currentAgentNamed(session);
     const instance=row?.mail_instance_id?.replaceAll('-','').toLowerCase(),agent=row?.mail_agent_id;

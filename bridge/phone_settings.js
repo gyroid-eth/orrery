@@ -13,7 +13,6 @@
  *
  * A reader started by hand (not by Settings) may hold the port: the panel says
  * so (MANUAL) and its switches change nothing until that reader is stopped.
- * In Demo, keep existing values off the page and mask replacements in full.
  *
  * Every value is put in with textContent; nothing here builds HTML from data.
  */
@@ -24,7 +23,7 @@
   var badge=document.getElementById('phoneBadge');
   var popover=document.getElementById('settingsPopover');
   if(!root)return;
-  var state=null,busy=false,message='',editing=false,setupOpen=false,hint='',codeShown=false;
+  var state=null,busy=false,message='',editing=false,setupOpen=false,hint='';
   var MESSAGES={
     telemetry_missing:'Phone access needs ORRERY Telemetry: agentstack-mobile was not found.',
     identity_invalid:'Check the login and address: the address must be https://<name>.ts.net:9443.',
@@ -47,8 +46,6 @@
     mobile_slow:'Telemetry took too long to answer. Check again.',
     request_denied:'This page may not change phone access.',
   };
-  var HIDDEN='hidden in demo mode';
-  function demo(){return !!(window.OrreryDemo&&window.OrreryDemo.on);}
   function text(code){return MESSAGES[code]||'Phone access is unavailable right now.';}
   function el(tag,cls,content){var e=document.createElement(tag);if(cls)e.className=cls;if(content!=null)e.textContent=content;return e;}
   function button(label,onClick,primary){var b=el('button','oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text'+(primary?' oc-btn--primary':''),label);b.type='button';b.disabled=busy;b.addEventListener('click',onClick);if(primary)b.dataset.primary='1';return b;}
@@ -68,6 +65,9 @@
     try{
       var response=await fetch(ENDPOINT,init);
       var value=await response.json();
+      if(value?.ok)window.OrreryDemo?.addIdentityWords?.([
+        value.settings?.owner_login,value.settings?.public_origin,value.suggest?.owner_login,
+        value.suggest?.public_origin,value.tailscale?.login,value.tailscale?.dns_name]);
       return value&&typeof value==='object'?value:{ok:false,error:'mobile_unavailable'};
     }catch(_){return {ok:false,error:'mobile_unavailable'};}
   }
@@ -92,11 +92,7 @@
       var input=document.createElement('input'),saved=s.settings[key],value=saved||s.suggest[key]||'';
       input.className='settings-select';input.id=id;input.spellcheck=false;input.autocomplete='off';
       input.placeholder=example;
-      if(demo()){
-        if(window.CSS?.supports('-webkit-text-security','disc'))input.style.webkitTextSecurity='disc';
-        else input.type='password';
-        if(value)input.placeholder=(saved?'Keep current value':'Use Tailscale suggestion')+' ('+HIDDEN+')';
-      }else input.value=value;
+      input.value=value;
       return input;
     }
     var login=field('phoneOwner','owner_login','you@example.com');
@@ -104,10 +100,7 @@
     var a=el('label','phone-field');a.htmlFor='phoneOwner';a.append(el('span','','Owner (Tailscale login)'),login);
     var b=el('label','phone-field');b.htmlFor='phoneAddress';b.append(el('span','','Address on the phone'),origin);
     box.append(a,b);
-    function read(input,key){
-      return demo()&&!input.value?s.settings[key]||s.suggest[key]||'':input.value.trim();
-    }
-    return {box:box,value:function(){return {owner_login:read(login,'owner_login'),public_origin:read(origin,'public_origin')};}};
+    return {box:box,value:function(){return {owner_login:login.value.trim(),public_origin:origin.value.trim()};}};
   }
 
   function steps(s){
@@ -120,12 +113,11 @@
       row.append(el('span','phone-num',done?'✓':String(n)),main);return row;
     }
     var signed=ts.found&&ts.signed_in;
-    list.append(step(signed,!signed,1,'Tailscale signed in','Checked',[el('div','settings-help',signed?(demo()?'Signed in (account '+HIDDEN+')':ts.login+' on '+ts.dns_name):ts.found?'Tailscale is installed but not signed in.':'Tailscale was not found on this computer.')]));
+    list.append(step(signed,!signed,1,'Tailscale signed in','Checked',[el('div','settings-help',signed?ts.login+' on '+ts.dns_name:ts.found?'Tailscale is installed but not signed in.':'Tailscale was not found on this computer.')]));
     var named=!!(set.owner_login&&set.public_origin);
     var fields=null,body=[];
-    if(!named||editing){fields=identityFields(s);body.push(el('div','settings-help',(demo()?'Leave a field blank to use its hidden value.':'Filled in from Tailscale.')+' Only this login is let in.'+(set.policy_reviewed_at?' Changing them asks you to confirm step 4 again.':'')),fields.box);
+    if(!named||editing){fields=identityFields(s);body.push(el('div','settings-help','Filled in from Tailscale. Only this login is let in.'+(set.policy_reviewed_at?' Changing them asks you to confirm step 4 again.':'')),fields.box);
       var act=el('div','phone-actions');act.append(button(set.access||!named?'Confirm and turn on':'Confirm',function(){var v=fields.value();v.access=true;change(v);},true));body.push(act);}
-    else if(demo())body.push(el('div','settings-help','Set ('+HIDDEN+')'));
     else body.push(el('div','settings-help','Owner: '+set.owner_login),el('div','settings-help','Address: '+set.public_origin));
     var two=step(named&&!editing,signed&&(!named||editing),2,'Owner and address','You, once',body);two.id='phoneStepOwner';
     list.append(two);
@@ -133,7 +125,7 @@
     var wsl=typeof hostPlatform!=='undefined'&&hostPlatform.host==='wsl';
     var serveHelp=wsl?'In the Telemetry dashboard, go to Network → Settings → Phone access → Review Serve.':
       'Run this once in a terminal; ORRERY only reads the result.';
-    if(served)serveHelp=demo()?'9443 → this computer (address '+HIDDEN+')':'https://'+ts.dns_name+':9443 → this computer';
+    if(served)serveHelp='https://'+ts.dns_name+':9443 → this computer';
     var serveBody=[el('div','settings-help',serveHelp)];
     if(!served){
       var a2=el('div','phone-actions');
@@ -164,17 +156,11 @@
     var box=el('div','phone-note');box.id='phoneSwitchNote';box.setAttribute('role','status');box.append(el('span','',words));
     return box;
   }
-  /* The address as a code for the ORRERY app on Android. Demo mode covers it, as
-     it covers the address in words; one press still shows it. */
   function appCode(address){
     var row=el('div','settings-row phone-app');row.append(el('span','settings-row-name','Android app'));
     row.append(el('span','settings-help','In the ORRERY app, tap Scan code. The code holds only the address.'));
     var source=window.OrreryPhoneQr&&window.OrreryPhoneQr.image(address);
     if(!source)return null;
-    if(demo()&&!codeShown){
-      var a=el('div','phone-actions');a.append(button('Show code',function(){codeShown=address;render();}));
-      row.append(el('span','settings-help','Hidden in demo mode, because it holds the address.'),a);return row;
-    }
     var code=el('img','phone-qr');code.src=source;code.alt='Code with the address for the ORRERY app';row.append(code);
     return row;
   }
@@ -194,7 +180,6 @@
       return;
     }
     var s=state,set=s.settings,ts=s.tailscale;
-    if(codeShown!==set.public_origin)codeShown=false;
     var named=!!(set.owner_login&&set.public_origin),reviewed=!!set.policy_reviewed_at;
     var running=set.access&&s.relay.listening;
     var manual=s.relay.manual===true;
@@ -254,8 +239,7 @@
       if(!stepsShown)lines.append(reviewed?line('ok','Policy reviewed by you on '+date(set.policy_reviewed_at)):line('warn','Policy not reviewed yet'));
       status.append(lines);
       if(named&&!editing&&!missing){
-        if(demo())status.append(el('div','settings-help','Owner and address set ('+HIDDEN+')'));
-        else status.append(el('div','settings-help','Owner: '+set.owner_login),el('div','settings-help','Address: '+set.public_origin));
+        status.append(el('div','settings-help','Owner: '+set.owner_login),el('div','settings-help','Address: '+set.public_origin));
         var act=el('div','phone-actions');act.append(button('Change owner or address',function(){editing=true;setupOpen=true;render();}));act.append(button('Check again',refresh));status.append(act);
       }
       root.append(status);
@@ -271,6 +255,6 @@
     }
   }
 
-  if(popover)popover.addEventListener('toggle',function(event){if(event.newState==='open'){message='';hint='';setupOpen=codeShown=false;refresh();}});
+  if(popover)popover.addEventListener('toggle',function(event){if(event.newState==='open'){message='';hint='';setupOpen=false;refresh();}});
   window.OrreryPhoneSettings=Object.freeze({refresh:refresh});
 })();

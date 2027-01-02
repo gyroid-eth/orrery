@@ -123,7 +123,6 @@
   const html=document.documentElement;
   html.setAttribute('data-demo','pending');
   const FRAME_STYLE=
-    'html[data-demo="on"] .initials{visibility:hidden!important}'+
     '.demo-field-mask{position:absolute;pointer-events:none;overflow:hidden;box-sizing:border-box;'+
     'border-color:transparent!important;background:transparent!important;z-index:1}'+
     '.demo-field-mask>span{display:block;white-space:pre-wrap;word-wrap:break-word}';
@@ -222,7 +221,7 @@
       if(!value){kept.delete(name);continue;}
       const original=kept.get(name),real=original&&original.masked===value?original.original:value;
       const literalPath=element.getAttribute('data-demo-path-value');
-      const wholePath=name==='alt'&&element.hasAttribute('data-demo-path');
+      const wholePath=['alt','title','aria-label'].includes(name)&&element.hasAttribute('data-demo-path');
       const {text:masked}=api.project(real,{literalPath,wholePath});
       if(masked!==real)kept.set(name,{original:real,masked});else kept.delete(name);
       if(masked!==value)element.setAttribute(name,masked);
@@ -539,6 +538,16 @@
   function hasOwnDemoBadge(){
     return Boolean(window.OrreryMobileDemo||document.querySelector('.mobile-brand,.reader-bar'));
   }
+  // Settings may learn account and machine names after the initial identity read.
+  // Keep them local to this document, separate from the user's saved words.
+  const identityWords=new Set();
+  let activeRules;
+  api.addIdentityWords=values=>{
+    if(!api.on)return;
+    const size=identityWords.size;
+    for(const value of values)if(typeof value==='string'&&value.trim().length>=2)identityWords.add(value.trim());
+    if(activeRules&&size!==identityWords.size)api.refresh(activeRules);
+  };
   function load(){
     const abort=typeof AbortController==='function'?new AbortController():null;
     const timer=setTimeout(()=>abort&&abort.abort(),IDENTITY_TIMEOUT_MS);
@@ -549,7 +558,8 @@
       }))
       .then(identity=>{
         clearTimeout(timer);
-        const masker=window.OrreryDemoMask.create({...(identity||{}),words:words(location.search),hideLocations:storedLocations()});
+        activeRules={on:true,identity,words:words(location.search)};
+        const masker=window.OrreryDemoMask.create({...identity,words:activeRules.words,contacts:[...identityWords],hideLocations:storedLocations()});
         if(!masker.active)throw new Error('the backend returned no names');
         api.known=true;useMasker(masker);
         const start=()=>{
@@ -573,7 +583,8 @@
       });
   }
   api.refresh=function({on,identity,words:extra}){
-    const masker=on?window.OrreryDemoMask.create({...identity,words:extra,hideLocations:storedLocations()}):null;
+    activeRules={on,identity,words:extra};
+    const masker=on?window.OrreryDemoMask.create({...identity,words:extra,contacts:[...identityWords],hideLocations:storedLocations()}):null;
     if(on&&!masker.active)throw new Error('No names to mask');
     api.on=on;useMasker(masker);remasking=true;
     try{

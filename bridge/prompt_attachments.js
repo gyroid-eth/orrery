@@ -119,7 +119,7 @@
             // destination has a receipt, without retaining a previous Send callback.
             row.saved.set(key,null);
             row.update('Failed');
-            failure??=root.OrreryDemo?.on?Error('Attachment failed. Draft kept.'):error;
+            failure??=error;
             continue;
           }
         }
@@ -213,8 +213,7 @@
         const item=node('li','prompt-attachment'),label=node('span','prompt-file-name');
         const remove=node('button','prompt-file-remove');
         let icon;
-        const masked=root.OrreryDemo?.on;
-        if(entry.preview&&!masked){
+        if(entry.preview){
           icon=node('img','prompt-file-preview');icon.src=composites.get(entry)?.url||entry.preview;icon.alt='';
           if(openImage&&entry.pasteId)icons.set(entry,icon);
         }else{
@@ -226,7 +225,7 @@
             'M3 1h6l4 4v12H3z M9 1v5h4 M5 10h6 M5 13h5');
           line.setAttribute('stroke','currentColor');line.setAttribute('fill','none');icon.append(line);
         }
-        if(openImage&&entry.pasteId&&!root.OrreryDemoBootstrap){
+        if(openImage&&entry.pasteId){
           const open=()=>{if(mayEdit()&&entries.includes(entry))openImage(entry,icon);};
           icon.setAttribute('tabindex','0');icon.setAttribute('role','button');icon.setAttribute('aria-label','Open image for notes');
           icon.removeAttribute('aria-hidden');
@@ -236,7 +235,7 @@
             if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(!e.repeat)open();}
           };
         }
-        label.textContent=masked?(entry.kind==='image'?'Image':'File'):entry.name;item.title=label.textContent;
+        label.textContent=entry.name;item.title=entry.name;
         remove.type='button';remove.textContent='×';remove.title='Remove '+label.textContent;
         remove.setAttribute('aria-label',remove.title);
         remove.onclick=()=>{
@@ -248,7 +247,7 @@
           paint();clip.focus({preventScroll:true});
         };
         item.append(icon,label);
-        if(openImage&&entry.pasteId&&!root.OrreryDemoBootstrap){
+        if(openImage&&entry.pasteId){
           const reason=root.OrreryPasteShare?.reason(entry);
           if(reason){
             const status=node('small','paste-status');
@@ -278,9 +277,6 @@
       }));
       onChange();
     }
-    if(openImage)new MutationObserver(()=>{
-      if(entries.some(e=>e.pasteId))paint();
-    }).observe(document.documentElement,{attributes:true,attributeFilter:['data-demo']});
     function append(entry){
       if(entries.length>=maxFiles){onError('Attach up to '+maxFiles+' files.');return false;}
       entries.push(entry);return true;

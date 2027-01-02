@@ -356,28 +356,32 @@ def test_fields_show_the_mask_and_keep_the_real_value():
         assert plain[0] == 0 and plain[1] not in ("rgba(0, 0, 0, 0)", "transparent")
 
 
-def test_demo_phone_setup_masks_even_unlisted_names_while_typing():
-    from test_phone_settings_view import FIRST, state
+def test_demo_phone_setup_masks_suggestions_but_submits_originals():
+    from test_phone_settings_view import FIRST, OWNER, ORIGIN, DNS, state
 
     with browser() as (go, js):
         open_demo(go, js)
         js("""window.phoneState=""" + json.dumps(state(settings=FIRST)) + """;
           const originalFetch=window.fetch;
-          window.fetch=(url,opts)=>url==='/telemetry/mobile'
-            ?Promise.resolve(Response.json(phoneState)):originalFetch(url,opts);
+          window.fetch=(url,opts)=>{
+            if(url!=='/telemetry/mobile')return originalFetch(url,opts);
+            if(opts.method==='PUT')window.savedPhone=JSON.parse(opts.body);
+            return Promise.resolve(Response.json(phoneState));
+          };
           settingsPopover.showPopover();
           [...document.querySelectorAll('.settings-rail-item')].find(b=>b.textContent.trim()==='Phone').click()""")
         assert wait(js, "!!document.getElementById('phoneAccess')")
         js("document.getElementById('phoneAccess').click()")
-        for field, text in [('phoneOwner', 'other@example.test'), ('phoneAddress', 'https://other.example.ts.net:9443')]:
-            assert js(f"document.getElementById('{field}').value") == ""
-            js(f"document.getElementById('{field}').focus()")
-            js.client.call("Input.insertText", text=text)
-            assert js("[document.activeElement.type,document.activeElement.value]") == ["text", text]
-            assert js("getComputedStyle(document.activeElement).webkitTextSecurity") == "disc"
-            js("document.activeElement.select()")
-            assert not js("!!document.activeElement.__demoOverlay")
-            assert "other" not in js("document.getElementById('phoneSettings').innerText")
+        for field, text in [('phoneOwner', OWNER), ('phoneAddress', ORIGIN)]:
+            element = f"document.getElementById('{field}')"
+            assert wait(js, f"!!{element}?.__demoOverlay")
+            assert js(f"{element}.value") == text
+            assert js(f"{element}.__demoOverlay.textContent.trim()") == '*' * len(text)
+        visible = js("document.getElementById('phoneSettings').innerText")
+        assert OWNER not in visible and DNS not in visible
+        js("[...document.querySelectorAll('#phoneSettings button')].find(b=>b.textContent==='Confirm and turn on').click()")
+        assert wait(js, "!!window.savedPhone")
+        assert js("savedPhone") == dict(access=True, owner_login=OWNER, public_origin=ORIGIN)
 
 
 def test_the_telemetry_frame_is_never_shown_before_it_is_masked():
@@ -613,13 +617,14 @@ def test_strict_terminal_masks_wrapped_and_coloured_locations_but_copies_and_ope
 def test_demo_spawn_dir_picker_shows_real_names_with_identity_mask_when_locations_unmasked():
     with browser() as (go, js):
         open_demo(go, js)
-        actual = js("""(()=>{
+        actual = js("""(async()=>{
           spawnDirHome='/Users/mira';spawnDirPath='/Users/mira/mira-studio/projects';
           renderSpawnDirCrumbs(spawnDirPath);
           renderSpawnDirResults([
             {path:spawnDirPath,label:'projects'},
             {path:'/Users/mira/mira-studio/notes',label:'mira-studio'},
           ]);
+          await new Promise(requestAnimationFrame);
           return {
             on:OrreryDemo.on,locations:OrreryDemo.storedLocations(),
             crumbs:[...dirCrumbs.querySelectorAll('.crumb')].map(b=>[b.textContent,b.title]),
@@ -639,16 +644,17 @@ def test_demo_spawn_dir_picker_shows_real_names_with_identity_mask_when_location
         ]
 
 
-def test_demo_spawn_dir_picker_uses_folder_numbers_when_locations_masked():
+def test_demo_spawn_dir_picker_uses_shared_path_mask_when_locations_masked():
     with browser() as (go, js):
         open_strict_demo(go, js)
-        actual = js("""(()=>{
+        actual = js("""(async()=>{
           spawnDirHome='/Users/mira';spawnDirPath='/Users/mira/mira-studio/projects';
           renderSpawnDirCrumbs(spawnDirPath);
           renderSpawnDirResults([
             {path:spawnDirPath,label:'projects'},
             {path:'/Users/mira/mira-studio/notes',label:'mira-studio'},
           ]);
+          await new Promise(requestAnimationFrame);
           return {
             on:OrreryDemo.on,locations:OrreryDemo.storedLocations(),
             crumbs:[...dirCrumbs.querySelectorAll('.crumb')].map(b=>[b.textContent,b.title]),
@@ -658,11 +664,11 @@ def test_demo_spawn_dir_picker_uses_folder_numbers_when_locations_masked():
         assert actual["on"] is True and actual["locations"] is True
         assert actual["crumbs"] == [
             ["/", "/"],
-            ["~", "~"],
-            ["Folder 1", "Folder 1"],
-            ["Folder 2", "Folder 2"],
+            ["~", "[path]"],
+            ["[path]", "[path]"],
+            ["[path]", "[path]"],
         ]
         assert actual["results"] == [
-            ["Folder 1", "Folder 1"],
-            ["Folder 2", "Folder 2"],
+            ["[path]", "[path]"],
+            ["[path]", "[path]"],
         ]

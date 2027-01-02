@@ -961,7 +961,6 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 .pin-preview img{display:block;width:100%;border-radius:7px}
 .pin-preview span{position:absolute;box-sizing:border-box;border:2px solid #ffa72c;color:white;background:#ffab2530;font:bold 12px sans-serif;text-shadow:0 1px 3px #111}
 @container (max-width:350px){.pin-card .pin-preview{float:none;width:50%;margin:0 0 8px}.pin-card textarea{font-size:14px}}
-html[data-demo="on"] .pin-card .pin-preview img,html[data-demo="on"] .pin-hint>span{visibility:hidden}
 .pin-card .pin-head .pin-restore{width:auto;height:auto;border-radius:8px;padding:4px 8px;color:var(--amber);border:1px solid var(--hair)}
 .pin-card .pin-head .pin-restore[hidden]{display:none}
 .pin-card .pin-head:has(.pin-restore:not([data-off-restore])){flex-wrap:wrap}
@@ -985,7 +984,6 @@ html[data-demo="on"] .pin-card .pin-preview img,html[data-demo="on"] .pin-hint>s
 .sent-notes details[open] summary{color:var(--amber)}
 .sent-notes details[open] summary svg:last-child{transform:rotate(180deg)}
 .sent-notes details>span{display:flex;justify-content:space-between;align-items:center;color:var(--ink-dim);font-size:10px}
-html[data-demo="on"] .sent-notes img{opacity:0!important}
 
 /* Page annotations */
 .ink-paper{position:absolute;z-index:5;display:flex;overflow:auto;background:#16191f;overscroll-behavior:contain}

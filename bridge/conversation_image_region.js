@@ -139,7 +139,6 @@
     const {upload,stillOwnsDraft,signal,readOnly}=options;
     if(!Array.isArray(notes)||(!readOnly&&typeof upload!=='function')||typeof stillOwnsDraft!=='function'||!stillOwnsDraft()||signal?.aborted)
       return {error:'The original terminal changed. Draft kept.'};
-    if(root.OrreryDemoBootstrap)return {error:'Image sending is unavailable in this demo.'};
     const items=[];
     const pdfInk=note=>root.OrreryPdfRegionNote?.inkFor?.(note?.pdfRegionProof);
     for(const note of notes){

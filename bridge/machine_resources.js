@@ -4,7 +4,7 @@ const localInventory = (() => {
   function summary(model, unknown) {
     const elapsed = Number.isFinite(model.elapsed) ? ' ' + Math.floor(model.elapsed) + 's' : '';
     const phase = {ready:'Ready', loading:'Loading' + elapsed, idle:'Not loaded'}[model.phase] || 'Unknown';
-    const names = model.users.map(user => OrreryDemo.mask(user.name)+' · '+user.state);
+    const names = model.users.map(user => user.name+' · '+user.state);
     return [phase, ...names, ...(unknown ? ['Users unknown'] : [])].join(' · ');
   }
   function loadingOrbitFor(model) {
@@ -35,15 +35,15 @@ const localInventory = (() => {
   }
   function reviewPanel(server, model, place) {
     const plan = model.review;
-    const title = (plan.operation === 'load' ? 'Load ' : 'Unload ') + OrreryDemo.mask(model.id) + ' on ' + place;
+    const title = (plan.operation === 'load' ? 'Load ' : 'Unload ') + model.id + ' on ' + place;
     const lines = plan.drops?.map(id => {
       const item = server.models.find(m => m.id === id);
-      const names = item.users.map(u => esc(OrreryDemo.mask(u.name))+' · '+esc(u.state));
+      const names = item.users.map(u => esc(u.name)+' · '+esc(u.state));
       const slots = item.slots?.length ? ' · GPU ' + esc(item.slots.join(', ')) : '';
-      return `<div>Unload ${esc(OrreryDemo.mask(id))}${slots}</div>${names.map(n=>'<div>'+n+'</div>').join('')}`;
+      return `<div>Unload ${esc(id)}${slots}</div>${names.map(n=>'<div>'+n+'</div>').join('')}`;
     });
     const waiting = plan.drops_unknown && plan.waiting?.length
-      ? plan.waiting.map(name => '<div>'+esc(OrreryDemo.mask(name))+' · waiting</div>').join('') : '';
+      ? plan.waiting.map(name => '<div>'+esc(name)+' · waiting</div>').join('') : '';
     const impact = lines ? lines.join('') || 'No models removed.'
       : plan.drops_unknown ? '<div>Affected models unknown. Any loaded model on this server may be unloaded.</div>' + waiting
       : 'Affected models unknown.';
@@ -65,7 +65,7 @@ const localInventory = (() => {
   }
   function gpuReading(gpu, slot) {
     const device = 'GPU ' + slot;
-    const label = gpu?.label ? esc(OrreryDemo.mask(gpu.label)) : device;
+    const label = gpu?.label ? esc(gpu.label) : device;
     const util = Number.isFinite(gpu?.util) ? gpu.util + '%' : '—';
     const memory = Number.isFinite(gpu?.used) && gpu.total > 0;
     const ram = memory ? (gpu.used/1024).toFixed(1)+' / '+(gpu.total/1024).toFixed(1)+' GiB' : '—';
@@ -84,14 +84,14 @@ const localInventory = (() => {
       s => s.provider === shownJob.server[0] && s.url_index === shownJob.server[1]);
     const jobWhere = targetServer ? (targetServer.label || machine.name)
       : (machine.op?.label || machine.name);
-    const jobHost = machine.key ? esc(OrreryDemo.mask(jobWhere)) + ' · ' : '';
-    const peerHost = machine.key ? esc(OrreryDemo.mask(machine.name)) + ' · ' : '';
+    const jobHost = machine.key ? esc(jobWhere) + ' · ' : '';
+    const peerHost = machine.key ? esc(machine.name) + ' · ' : '';
     const busy = machine.submitting || Boolean(running);
     const active = busy ? (Array.isArray(running?.server) && running?.model
       ? { provider: running.server[0], url_index: running.server[1], model: running.model }
       : machine.op) : null;
     const opLabels = { checking: 'Checking activity', load: 'Loading', unload: 'Unloading', verifying: 'Checking result' };
-    const modelName = name => name ? esc(OrreryDemo.mask(name))+' · ' : '';
+    const modelName = name => name ? esc(name)+' · ' : '';
     const details = (shownJob?.differences || []).map(d =>
       `<br>${modelName(d.model)}${esc(d.reason)}`).join('');
     const progress = shownJob ? `<p class="machine-resources-note" role="status">${busy ? loadingOrbit : ''}${jobHost}${modelName(shownJob.model)}${esc(shownJob.message)}${busy ? ' · '+esc(shownJob.elapsed)+'s' : ''}${details}</p>` : '';
@@ -102,19 +102,19 @@ const localInventory = (() => {
     const sections = data.inventory.map((server, i) => {
       const siblings = data.inventory.filter((_, j) => names[j] === names[i]);
       const index = new Set(siblings.map(s => s.url_index)).size === siblings.length ? server.url_index : siblings.indexOf(server);
-      const name = OrreryDemo.mask(names[i]) + (siblings.length > 1 ? ' · ' + (index + 1) : '');
-      const place = name + (machine.key ? ' · via ' + OrreryDemo.mask(machine.name) : '');
+      const name = names[i] + (siblings.length > 1 ? ' · ' + (index + 1) : '');
+      const place = name + (machine.key ? ' · via ' + machine.name : '');
       const rows = [], unknown = [], idle = [];
       const gpus = server.gpus || [], assigned = new Set();
       const onActiveServer = active?.provider === server.provider && active?.url_index === server.url_index;
       const keepIdle = onActiveServer && server.unavailable && machine.op?.provider === server.provider && machine.op?.url_index === server.url_index;
       for (const model of server.models) {
-        const name = esc(OrreryDemo.mask(model.id));
+        const name = esc(model.id);
         const isTarget = Boolean(onActiveServer && model.id === active.model);
         const showPhase = (isTarget && model.phase !== 'loading') ? 'active'
           : (keepIdle && model.phase === 'unknown' && machine.op.idle.has(model.id)) ? 'idle'
           : model.phase;
-        const users = model.users.map(u => OrreryDemo.mask(u.name) + ' · ' + u.state);
+        const users = model.users.map(u => u.name + ' · ' + u.state);
         const phaseText = showPhase === 'active'
           ? [(opLabels[running?.phase] || 'Checking activity') + (Number.isFinite(running?.elapsed) ? ' ' + Math.floor(running.elapsed) + 's' : ''), ...users].join(' · ')
           : summary({ ...model, phase: showPhase }, false);
@@ -140,7 +140,7 @@ const localInventory = (() => {
       }
       // Keep unassigned GPUs separate. A server may report usage without a model-to-slot mapping.
       const metrics = gpus.map((gpu, n) => assigned.has(n) ? '' :
-        `<div class="inventory-device"><span>${esc(OrreryDemo.mask(gpu.label || ''))}</span>${gpuReading(gpu, n)}</div>`).join('');
+        `<div class="inventory-device"><span>${esc((gpu.label || ''))}</span>${gpuReading(gpu, n)}</div>`).join('');
       const more = idle.length ? `<details data-idle="${esc(JSON.stringify([machine.key, server.provider, server.url_index]))}"><summary>Not loaded · ${idle.length}</summary>${idle.join('')}</details>` : '';
       const note = [server.unavailable ? 'Status unavailable' : Number.isFinite(server.inflight) ? server.inflight+' in flight' : '',
         data.users_unknown || server.users_unknown ? 'Users unknown' : ''].filter(Boolean).join(' · ');
@@ -208,7 +208,7 @@ const localInventory = (() => {
   document.addEventListener('visibilitychange', flushPendingToast);
   window.addEventListener('focus', flushPendingToast);
   const modelReport = (machine, message, error = false) =>
-    report((machine.key && message ? OrreryDemo.mask(machine.op?.label || machine.name) + ' · ' : '') + message, error);
+    report((machine.key && message ? (machine.op?.label || machine.name) + ' · ' : '') + message, error);
   function settleOp(machine, data, failed) {
     const op = machine.op;
     if (!op) return;
@@ -231,8 +231,8 @@ const localInventory = (() => {
     const w = machine.op;
     if (!w) return;
     machine.op = null; clearTimeout(machine.watchTimer); machine.watchTimer = 0;
-    const model = OrreryDemo.mask(job?.model || w.model);
-    const place = machine.key ? ' on ' + OrreryDemo.mask(where || w.label || machine.name) : '';
+    const model = (job?.model || w.model);
+    const place = machine.key ? ' on ' + (where || w.label || machine.name) : '';
     const op = w.operation, msg = String(job?.message || 'Failed.');
     const isError = failed || !job || job.phase !== 'done';
     const text = (failed || !job) ? `${model}${place} · Result unconfirmed. Check server status.`
@@ -448,14 +448,14 @@ const localInventory = (() => {
     const here = local?.snapshot?.commits;
     const there = machine.snapshot?.commits;
     if (!programs.some(([key]) => here?.[key] && there?.[key] && here[key] !== there[key])) return '';
-    return [local, machine].map(({name, snapshot: {commits}}) => [OrreryDemo.mask(name),
+    return [local, machine].map(({name, snapshot: {commits}}) => [name,
       ...programs.filter(([key]) => commits[key]).map(([key, label]) => `${label} ${String(commits[key]).slice(0, 7)}`),
     ].join(' · ')).join('\n');
   }
 
   function renderMachine(machine) {
     const {snapshot} = machine;
-    const name = esc(OrreryDemo.mask(machine.name));
+    const name = esc(machine.name);
     const color = machine.color ? ` style="--cloud-ink:${machine.color}"` : '';
     const reasons = snapshot?.saturation_reasons || [];
     const note = reasons.length ? `<span data-saturated title="${esc(reasons.join(', '))}">Saturated</span>` :
@@ -536,7 +536,7 @@ const localInventory = (() => {
     }
     const detail = busiest?.meter.detail;
     const label = busiest
-      ? `${OrreryDemo.mask(busiest.machine.name)} · ${busiest.meter.name} · ${value}${detail ? ` (${detail})` : ''}${previous ? ' · Last reading' : ''}`
+      ? `${busiest.machine.name} · ${busiest.meter.name} · ${value}${detail ? ` (${detail})` : ''}${previous ? ' · Last reading' : ''}`
       : 'No machine resource readings available';
     if (trigger.dataset.tip !== label) {
       setAttr(trigger, 'data-tip', label);

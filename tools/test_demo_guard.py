@@ -1,9 +1,4 @@
-"""Ratchet guard preventing new feature-side Demo state checks in the cockpit.
-
-Demo masking is handled page-wide by ``bridge/demo_mask.js`` and
-``bridge/demo_mode.js``. Existing feature files are capped at their current
-line counts (only decreases are allowed); unlisted files have a ceiling of 0.
-"""
+"""Reject feature-specific Demo checks in the cockpit."""
 
 from __future__ import annotations
 
@@ -47,38 +42,39 @@ ALLOWED_FILES = {
     "scripts/orrery-annotate": "bundles demo_mask.js into the separate macOS sticker app",
 }
 
-# Existing feature files and their maximum allowed matching line count.
-# Counts may only decrease. Unlisted files default to 0.
-RATCHET_LIMITS = {
-    "bridge/cockpit.html": 96,
-    "bridge/context_rotation.js": 1,
-    "bridge/conversation_document_changes.js": 1,
-    "bridge/conversation_file_pin.js": 1,
-    "bridge/conversation_find.js": 1,
-    "bridge/conversation_html.js": 7,
-    "bridge/conversation_image_region.js": 1,
-    "bridge/conversation_ink.js": 5,
-    "bridge/conversation_markdown.js": 2,
-    "bridge/conversation_motion.js": 4,
-    "bridge/conversation_preview.js": 1,
-    "bridge/conversation_quote_box.js": 1,
-    "bridge/conversation_steps.js": 2,
-    "bridge/conversation_view.css": 2,
-    "bridge/conversation_view.js": 2,
-    "bridge/conversation_workbook.js": 2,
-    "bridge/file_tabs.js": 1,
-    "bridge/machine_resources.js": 20,
-    "bridge/mail_view.js": 1,
-    "bridge/pasted_image.js": 2,
-    "bridge/pasted_share.js": 1,
-    "bridge/peer_agents.js": 7,
-    "bridge/peer_fixture.js": 2,
-    "bridge/phone_settings.js": 1,
-    "bridge/prompt_attachments.js": 5,
-    "bridge/unpushed_work.js": 2,
-    "bridge/voice_scientists.js": 1,
-    "bridge/voice_ui.js": 11,
+# Only these integrations need access outside the page observer. Keep the
+# allowed expressions narrow even inside a file that hosts the shared UI.
+INTEGRATIONS = {
+    "bridge/cockpit.html": (
+        r"demoModeToggle|demo_(?:mode|mask)\.js|url\.searchParams\.get\('demo'\)"  # Settings and sample bootstrap
+        r"|OrreryDemo\.(?:storedWords|storedLocations|setWords|setLocations|reloadFor|ready|attachFrame|rowGroup)"
+        r"|window\.OrreryDemo\?\.mask\(event\.agent\)"  # OS notification
+    ),
+    "bridge/conversation_document_changes.js": r"const demo=root.OrreryDemo;",  # detached revision comparison
+    "bridge/conversation_find.js": r"OrreryDemo\?\.project",  # search before clipping
+    "bridge/conversation_html.js": r"OrreryDemo|data-demo",  # sandboxed HTML and source offsets
+    "bridge/conversation_motion.js": (
+        r"^const demo=root\.OrreryDemo\?\.on\?root\.OrreryDemo:null;$"
+        r"|^if\(root\.OrreryDemo\?\.on\)root\.OrreryDemo\.maskContent"
+        r"|^const projection=root\.OrreryDemo\?\.on\?root\.OrreryDemo\.projectText"
+    ),  # split streamed text only after masking
+    "bridge/conversation_quote_box.js": r"OrreryDemo\?\.realText",  # original selection offsets
+    "bridge/conversation_view.js": r"data-demo-copy-masked|OrreryDemo.mask\(mine.words\)",  # clipboard
+    "bridge/mail_view.js": r"OrreryDemo\.attachFrame",  # install observer in Worktrees
+    "bridge/phone_settings.js": r"window\.OrreryDemo\?\.addIdentityWords\?\.\(",  # page-local identity source
+    "bridge/voice_ui.js": r"OrreryDemo\.mask\(name\)===name|await OrreryDemo.ready",  # speech output
 }
+
+
+def forbidden(rel: str, line: str, function: str = "") -> bool:
+    # These functions prepare data for the native sticker windows.
+    if rel == "bridge/cockpit.html" and function in {"syncStickerDemo", "stickerDemoMask", "stickerDisplayRequest"}:
+        return False
+    line = line.strip()
+    if line.startswith(("//", "/*", "* ", "# ")):
+        return False
+    return bool(DEMO_STATE_PATTERN.search(line) and not re.search(INTEGRATIONS.get(rel, r"(?!)"), line))
+
 
 GUARD_MESSAGE = (
     "Demo は共通の部品が文字を隠す。機能は Demo を見ない "
@@ -91,7 +87,6 @@ GUARD_MESSAGE = (
 
 def find_demo_violations(
     root: Path = ROOT,
-    ratchet_limits: dict[str, int] = RATCHET_LIMITS,
 ) -> list[str]:
     paths = [root / name for name in SCAN_FILES if (root / name).is_file()]
     for directory in SCAN_DIRS:
@@ -103,17 +98,27 @@ def find_demo_violations(
         rel = path.relative_to(root).as_posix()
         if rel in ALLOWED_FILES or rel.startswith(ALLOWED_PREFIXES):
             continue
-        lines = [
-            f"    L{lineno}: {line.strip()[:120]}"
-            for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
-            if DEMO_STATE_PATTERN.search(line)
-        ]
-        limit = ratchet_limits.get(rel, 0)
-        if len(lines) > limit:
-            violations.append(f"- {rel}: found {len(lines)} line(s), limit is {limit}\n" + "\n".join(lines[:5]))
+        lines = []
+        function = ""
+        for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if rel == "bridge/cockpit.html":
+                if match := re.match(r"^(?:async )?function (\w+)\(", line):
+                    function = match[1]
+                elif line.startswith("}"):
+                    function = ""
+            if forbidden(rel, line, function):
+                lines.append(f"    L{lineno}: {line.strip()[:120]}")
+        if lines:
+            violations.append(f"- {rel}: found {len(lines)} line(s)\n" + "\n".join(lines[:5]))
     return violations
 
 
-def test_demo_state_checks_do_not_grow() -> None:
+def test_feature_checks_are_forbidden_even_in_the_shell():
+    for path in ("bridge/cockpit.html", "bridge/phone_settings.js", "bridge/new.js"):
+        assert forbidden(path, "if (OrreryDemo.on) image.hidden = true;")
+        assert forbidden(path, "if(!OrreryDemo?.on){")
+
+
+def test_no_feature_demo_checks() -> None:
     violations = find_demo_violations()
     assert not violations, f"{GUARD_MESSAGE}\n\nViolations:\n" + "\n".join(violations)

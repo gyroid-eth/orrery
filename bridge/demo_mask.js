@@ -171,6 +171,7 @@
     const hosts=unique((identity&&identity.hosts)||[]);
     const words=unique((identity&&identity.words)||[]);
     const hideLocations=identity?.hideLocations===true;
+    const contacts=unique(identity?.contacts||[]).map(s=>s.toLowerCase());
     const lowerUsers=users.map(u=>u.toLowerCase()),lowerHosts=hosts.map(h=>h.toLowerCase());
     // [lowercase word, whole-word only]
     const lowerWords=words.map(w=>[w.toLowerCase(),LATIN_WORD.test(w)]);
@@ -212,6 +213,8 @@
         if(name)take(start,start+name.length);
       }
       const each=(needle,fn)=>{for(let at=lower.indexOf(needle);at>=0;at=lower.indexOf(needle,at+1))fn(at);};
+      // Match a full login before a shorter user@ prefix can claim it.
+      for(const contact of contacts)each(contact,at=>take(at,at+contact.length));
       for(const user of lowerUsers){
         for(const lead of LEADS)each(lead+user,at=>{
           const after=text[at+lead.length+user.length];

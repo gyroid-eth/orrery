@@ -353,12 +353,7 @@ def test_demo_badge_shown_on_desktop_and_omitted_on_mobile_pages():
     assert reader["afterOn"] == {"hidden": True, "demoAttr": "on"}
 
 
-def test_demo_mode_hides_two_letter_initials_in_shared_stylesheet():
-    mode_js = (BRIDGE / "demo_mode.js").read_text(encoding="utf-8")
-    assert 'html[data-demo="on"] .initials{visibility:hidden!important}' in mode_js
-
-
-def test_attach_frame_and_refresh_sync_demo_state_and_initials_style_to_child_iframes():
+def test_attach_frame_and_refresh_sync_demo_state_and_input_style_to_child_iframes():
     mode_js = BRIDGE / "demo_mode.js"
     script = """
       const fs = require('fs');
@@ -479,7 +474,7 @@ def test_attach_frame_and_refresh_sync_demo_state_and_initials_style_to_child_if
     result = json.loads(done.stdout)
     assert result["afterAttach"]["demoAttr"] == "on"
     assert result["afterAttach"]["styleCount"] == 1
-    assert 'html[data-demo="on"] .initials{visibility:hidden!important}' in result["afterAttach"]["css"]
+    assert '.initials' not in result["afterAttach"]["css"]
     assert ".demo-field-mask" in result["afterAttach"]["css"]
     assert result["afterAttach"]["visibility"] == ""
     assert result["styleCountAfterReattach"] == 1

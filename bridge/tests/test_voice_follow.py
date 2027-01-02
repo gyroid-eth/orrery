@@ -676,9 +676,8 @@ def test_unopened_pane_keeps_recipient_and_rest():
       heard('SunnyEuler, check this');
       assert.equal(get('voiceCaption').textContent,'Not sent · Open SunnyEuler first');
       heard('pause');
-      OrreryDemo.mask=text=>text.replace('SunnyEuler','Example');
       heard('SunnyEuler');
-      assert.equal(toasts.at(-1),'Not sent · Open Example first');
+      assert.equal(toasts.at(-1),'Not sent · Open SunnyEuler first');
       assert.equal(get('voiceStatus').textContent,'Resting');
       await settle();
       assert.deepEqual([front,sent,promptInput.value],['QuietCurie',[],'']);
