@@ -245,7 +245,7 @@ def test_collapse_and_reopen_ignore_late_results_and_denials(work_card):
     assert '7 unpushed' in result['kept'] and '0 unpushed' not in result['kept']
 
 
-def test_demo_numbers_places_and_keeps_names_out_of_the_dom(work_card):
+def test_demo_keeps_folders_and_names_in_the_work_card(work_card):
     result = work_card("""(async () => {
       const mode = async on => {
         OrreryDemo.on = on;
@@ -275,12 +275,7 @@ def test_demo_numbers_places_and_keeps_names_out_of_the_dom(work_card):
       return {passive,calls:checks.length,text,normal,masked};
     })()""")
     assert result['passive'] == 0 and result['calls'] == 2
-    assert 'garden (orchard)' in result['normal'] and 'Fern, Clover, Tulip +2' in result['normal']
-    for value in ('Place 1', '3 unpushed · Uncommitted changes', 'Also reserved by 5 others',
-                  'Place 2', '0 unpushed · No changes', 'Also reserved by 1 other',
-                  '1 more place', 'Some reservations could not be checked'):
-        assert value in result['text']
+    assert result['text'] == result['normal']
     for markup in result['masked']:
-        assert '3 unpushed' in markup and '0 unpushed' in markup
-        for label in ('garden', 'orchard', 'pond', 'Fern', 'Clover', 'Tulip', 'Lotus', 'Pilot'):
-            assert label not in markup
+        for label in ('garden', 'orchard', 'pond', 'Fern', 'Clover', 'Tulip', 'Lotus'):
+            assert label in markup

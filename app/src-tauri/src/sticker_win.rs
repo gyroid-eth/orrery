@@ -17,7 +17,7 @@ use tauri::{
 use crate::sticker_model::{
     effective_demo_for_show, monitor_for, normalize_demo, validate_request,
     window_title_for_show, BeginShow, CloseOutcome, Monitor, Rect, RegionRect, ResizeOutcome,
-    ShowRequest, StickerStore,
+    SavedPlacement, ShowRequest, StickerStore,
 };
 use crate::sticker_pending;
 use crate::sticker_win32::{self, Display, LogicalRect, RegionShape};
@@ -405,6 +405,39 @@ fn pending_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
         .map_err(|_| "sticker storage unavailable".to_owned())
 }
 
+fn placement_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    pending_dir(app).map(|dir| dir.join("placement-v1.json"))
+}
+
+fn load_placement(app: &AppHandle) -> Option<SavedPlacement> {
+    let path = placement_path(app).ok()?;
+    let bytes = std::fs::read(&path).ok()?;
+    if bytes.is_empty() || bytes.len() > 4096 {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    SavedPlacement::from_json(&value)
+}
+
+fn save_placement(app: &AppHandle, placement: &SavedPlacement) {
+    let Ok(path) = placement_path(app) else {
+        return;
+    };
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let temp = path.with_extension("tmp");
+    let data = placement.to_json().to_string();
+    let result = std::fs::write(&temp, data.as_bytes()).and_then(|_| std::fs::rename(&temp, &path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+        eprintln!("Could not save sticker placement");
+    }
+}
+
 fn show_request(
     app: AppHandle, window: WebviewWindow, mut parsed: ShowRequest,
     restoring: bool, original: Option<&Value>,
@@ -439,8 +472,19 @@ fn show_request(
     let title = window_title_for_show(request_title.as_deref(), effective_demo.as_ref());
     parsed.demo = effective_demo;
     let mut saved = None;
+    let saved_placement = {
+        let store = lock(&state.inner.store)?;
+        store.preferred_placement().is_none()
+    }
+    .then(|| load_placement(&app))
+    .flatten();
     let (label, bounds, batch) = {
         let mut store = lock(&state.inner.store)?;
+        if store.preferred_placement().is_none() {
+            if let Some(placement) = saved_placement {
+                store.set_preferred_placement(placement);
+            }
+        }
         let outcome = store.begin_show(parsed.clone(), page_url.clone(), &monitors)?;
         if !restoring && !matches!(&outcome, BeginShow::Duplicate { .. }) {
             // Persist before the card can be dismissed. Storage failures must
@@ -738,8 +782,9 @@ pub fn sticker_resize(
         .get("dpr")
         .and_then(Value::as_f64)
         .filter(|value| value.is_finite() && (0.25..=8.0).contains(value));
-    let outcome = {
+    let (outcome, new_placement) = {
         let mut store = lock(&state.inner.store)?;
+        let before_placement = store.preferred_placement().cloned();
         if let Some(dpr) = dpr {
             let os_scale = store
                 .session(&label)
@@ -757,8 +802,14 @@ pub fn sticker_resize(
                 .max(0.25);
             store.set_css_scale(&label, dpr / os_scale);
         }
-        store.resize(&label, &payload, &monitors)
+        let outcome = store.resize(&label, &payload, &monitors);
+        let after_placement = store.preferred_placement().cloned();
+        let changed = (after_placement != before_placement).then_some(after_placement).flatten();
+        (outcome, changed)
     };
+    if let Some(placement) = new_placement {
+        save_placement(&app, &placement);
+    }
     let ResizeOutcome::Applied {
         bounds,
         rects,
@@ -913,14 +964,20 @@ pub fn sticker_ui(
                 .and_then(Value::as_f64)
                 .filter(|value| value.is_finite())
                 .unwrap_or(0.0);
+            let ended = payload_bool(&payload, "ended");
             let monitors = model_monitors(&app);
-            let bounds = {
+            let (bounds, saved) = {
                 let mut store = lock(&state.inner.store)?;
-                store
-                    .move_window(&label, dx, dy, &monitors)
-                    .ok_or_else(|| "sticker window is no longer active".to_owned())?
+                let bounds = store
+                    .move_window_drag(&label, dx, dy, ended, &monitors)
+                    .ok_or_else(|| "sticker window is no longer active".to_owned())?;
+                let saved = ended.then(|| store.preferred_placement().cloned()).flatten();
+                (bounds, saved)
             };
             sticker_win32::set_bounds(&window, logical_rect(bounds))?;
+            if let Some(placement) = saved {
+                save_placement(&app, &placement);
+            }
             Ok(json!({"x": bounds.x, "y": bounds.y}))
         }
         "reveal_file" => {

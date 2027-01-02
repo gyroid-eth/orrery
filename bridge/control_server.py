@@ -2053,6 +2053,12 @@ class TmuxControlBridge:
 
         def outcome(status, reason):
             if diagnostics is not None:
+                # Only an unsent paste or an explicit tmux refusal permits
+                # queue fallback. Clearing a pasted draft also resets wrote.
+                if (status == 'refused' and reason == 'steer-state-changed'
+                        and not wrote and not paste_acknowledged):
+                    reason = 'steer-unavailable'
+                    diagnostics['detail'] = 'screen-busy'
                 diagnostics["reason"] = reason
                 if (status == 'refused' and last_input_state is not None
                         and reason in ('editor-not-ready', 'editor-not-empty', 'editor-changed')):
@@ -2525,8 +2531,11 @@ class TmuxControlBridge:
             return current
 
         def streaming_prompt(view, lines):
-            return (normal_prompt and one_line and not view.selected and not view.scrolled
-                    and submission.AGY_SPINNER_NORMALIZED in lines)
+            if not one_line or view.selected or view.scrolled or submission.AGY_SPINNER_NORMALIZED not in lines:
+                return False
+            if mode == 'queue' and view.editor == 'agy' and view.native_queue_ready:
+                return submission.steer_draft_matches(submission.rendered_steer(view, text, lines), text)
+            return normal_prompt
 
         def redraw_may_retry(view):
             # No key went out, and plain text opens no picker: the next loop
@@ -2590,8 +2599,9 @@ class TmuxControlBridge:
                 return view, result
             # Only unsent keys can retry: no bytes written locally, or tmux
             # explicitly ran its refusal branch. Never retry an uncertain ACK.
-            retries = 4 if repeated_redraws(view, lines) else 1
-            while retries or streaming_output and time.monotonic() < deadline - 1:
+            queued_stream = mode == 'queue' and streaming_prompt(view, lines)
+            retries = 4 if queued_stream or repeated_redraws(view, lines) else 1
+            while retries or (not queued_stream and streaming_output and time.monotonic() < deadline - 1):
                 if result is not None:
                     if not result.ok or result.overflow or result.lines != [submission.KEY_REFUSED]:
                         break
@@ -2823,6 +2833,15 @@ class TmuxControlBridge:
                     return outcome('refused', 'pane-changed')
                 if before.mcp_preparing:
                     return outcome('refused', 'antigravity-mcp-preparing')
+                if normal_prompt and (before.editor or first_editor) == 'codex' and text.lstrip().startswith('/'):
+                    resolve = getattr(self, 'codex_skill_prompt', None)
+                    if resolve:
+                        paths = await command(['display-message', '-p', '-t', pane_id, '#{pane_current_path}'])
+                        cwd = paths.lines[0] if paths.ok and not paths.overflow and len(paths.lines) == 1 else None
+                        text = await asyncio.to_thread(resolve, text, cwd)
+                    token = text.split(None, 1)[0].casefold()
+                    if any(cmd.startswith(token) and cmd != token for cmd in submission.SENSITIVE_SLASH_COMMANDS):
+                        return outcome('refused', 'unsafe-slash-prefix')
                 if mode in {'queue-status', 'promote'}:
                     # Codex and dsh drop the space after a recalled prompt, so @name (or
                     # $skill in Codex) opens a completion and the text stays unsent.

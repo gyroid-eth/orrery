@@ -4,7 +4,7 @@ const localInventory = (() => {
   function summary(model, unknown) {
     const elapsed = Number.isFinite(model.elapsed) ? ' ' + Math.floor(model.elapsed) + 's' : '';
     const phase = {ready:'Ready', loading:'Loading' + elapsed, idle:'Not loaded'}[model.phase] || 'Unknown';
-    const names = model.users.map(user => OrreryDemo.mask(user.name)+' · '+user.state);
+    const names = model.users.map(user => user.name+' · '+user.state);
     return [phase, ...names, ...(unknown ? ['Users unknown'] : [])].join(' · ');
   }
   function loadingOrbitFor(model) {
@@ -33,17 +33,51 @@ const localInventory = (() => {
     }
     return data;
   }
+  const titleOf = model => model.name || model.id;
+  const approx = s => Number.isFinite(s) && s > 0 ? (s >= 60 ? 'about ' + Math.round(s / 60) + ' min' : 'about ' + Math.round(s) + 's') : '';
+  const gpuCount = model => model.slots?.length ? model.slots.length + (model.slots.length === 1 ? ' GPU' : ' GPUs') : '';
+  const gpuList = slots => !slots?.length ? '' : slots.length === 1 ? ' on GPU ' + slots[0] : ' on GPUs ' + slots.slice(0, -1).join(', ') + ' and ' + slots.at(-1);
   function reviewPanel(server, model, place) {
     const plan = model.review;
-    const title = (plan.operation === 'load' ? 'Load ' : 'Unload ') + OrreryDemo.mask(model.id) + ' on ' + place;
+    const isSetup = Boolean(plan.estimate || plan.note || plan.stop_notes?.length);
+    if (isSetup) {
+      let stops = 'Affected models unknown.';
+      if (plan.drops) {
+        if (!plan.drops.length) stops = 'No models removed.';
+        else {
+          const items = plan.drops.map(id => server.models.find(m => m.id === id)).filter(Boolean);
+          const labels = plan.drops.map(id => {
+            const m = server.models.find(x => x.id === id);
+            return esc(m ? titleOf(m) : id);
+          });
+          const slots = [...new Set(items.flatMap(m => m.slots || []))].sort((a, b) => a - b);
+          const wait = items.flatMap(m => m.users.map(u => esc(u.name) + ' · ' + esc(u.state)));
+          stops = `Stops ${labels.join(', ')}${esc(gpuList(slots))}${wait.length ? ' (' + wait.join(', ') + ')' : ''}`;
+        }
+      } else if (plan.drops_unknown && plan.waiting?.length) {
+        stops = `Affected models unknown. (${plan.waiting.map(n => esc(n) + ' · waiting').join(', ')})`;
+      }
+      const warns = [...(plan.stop_notes || []).map(n => n.text), plan.note].filter(Boolean).map(esc);
+      const timing = [plan.estimate && 'About ' + approx(plan.estimate).replace(/^about /, ''),
+        plan.previous > 0 && (plan.estimate ? 'last ' + plan.previous + 's' : 'Last time · ' + plan.previous + 's')].filter(Boolean).join(' · ');
+      return `<div class="inventory-review">
+        <div>${stops}</div>
+        ${warns.length ? '<div class="inventory-warn">' + warns.join(' ') + '</div>' : ''}
+        ${timing ? '<div>' + esc(timing) + '</div>' : ''}
+        ${plan.blocked ? '<strong>' + esc(plan.blocked) + '</strong>' : ''}
+        <footer><button class="oc-btn oc-btn--quiet oc-btn--auto" data-model-back>Back</button>
+        ${plan.blocked ? '' : '<button class="oc-btn oc-btn--primary oc-btn--auto" data-model-confirm>Confirm</button>'}</footer>
+      </div>`;
+    }
+    const title = (plan.operation === 'load' ? 'Load ' : 'Unload ') + titleOf(model) + ' on ' + place;
     const lines = plan.drops?.map(id => {
       const item = server.models.find(m => m.id === id);
-      const names = item.users.map(u => esc(OrreryDemo.mask(u.name))+' · '+esc(u.state));
+      const names = item.users.map(u => esc(u.name)+' · '+esc(u.state));
       const slots = item.slots?.length ? ' · GPU ' + esc(item.slots.join(', ')) : '';
-      return `<div>Unload ${esc(OrreryDemo.mask(id))}${slots}</div>${names.map(n=>'<div>'+n+'</div>').join('')}`;
+      return `<div>Unload ${esc(titleOf(item))}${slots}</div>${names.map(n=>'<div>'+n+'</div>').join('')}`;
     });
     const waiting = plan.drops_unknown && plan.waiting?.length
-      ? plan.waiting.map(name => '<div>'+esc(OrreryDemo.mask(name))+' · waiting</div>').join('') : '';
+      ? plan.waiting.map(name => '<div>'+esc(name)+' · waiting</div>').join('') : '';
     const impact = lines ? lines.join('') || 'No models removed.'
       : plan.drops_unknown ? '<div>Affected models unknown. Any loaded model on this server may be unloaded.</div>' + waiting
       : 'Affected models unknown.';
@@ -65,7 +99,7 @@ const localInventory = (() => {
   }
   function gpuReading(gpu, slot) {
     const device = 'GPU ' + slot;
-    const label = gpu?.label ? esc(OrreryDemo.mask(gpu.label)) : device;
+    const label = gpu?.label ? esc(gpu.label) : device;
     const util = Number.isFinite(gpu?.util) ? gpu.util + '%' : '—';
     const memory = Number.isFinite(gpu?.used) && gpu.total > 0;
     const ram = memory ? (gpu.used/1024).toFixed(1)+' / '+(gpu.total/1024).toFixed(1)+' GiB' : '—';
@@ -84,17 +118,22 @@ const localInventory = (() => {
       s => s.provider === shownJob.server[0] && s.url_index === shownJob.server[1]);
     const jobWhere = targetServer ? (targetServer.label || machine.name)
       : (machine.op?.label || machine.name);
-    const jobHost = machine.key ? esc(OrreryDemo.mask(jobWhere)) + ' · ' : '';
-    const peerHost = machine.key ? esc(OrreryDemo.mask(machine.name)) + ' · ' : '';
+    const jobHost = machine.key ? esc(jobWhere) + ' · ' : '';
+    const peerHost = machine.key ? esc(machine.name) + ' · ' : '';
     const busy = machine.submitting || Boolean(running);
     const active = busy ? (Array.isArray(running?.server) && running?.model
       ? { provider: running.server[0], url_index: running.server[1], model: running.model }
       : machine.op) : null;
     const opLabels = { checking: 'Checking activity', load: 'Loading', unload: 'Unloading', verifying: 'Checking result' };
-    const modelName = name => name ? esc(OrreryDemo.mask(name))+' · ' : '';
-    const details = (shownJob?.differences || []).map(d =>
-      `<br>${modelName(d.model)}${esc(d.reason)}`).join('');
-    const progress = shownJob ? `<p class="machine-resources-note" role="status">${busy ? loadingOrbit : ''}${jobHost}${modelName(shownJob.model)}${esc(shownJob.message)}${busy ? ' · '+esc(shownJob.elapsed)+'s' : ''}${details}</p>` : '';
+    const modelName = name => name ? esc(name)+' · ' : '';
+    const details = (shownJob?.differences || []).map(d => {
+      const dm = targetServer?.models?.find(m => m.id === d.model);
+      return `<br>${modelName(dm ? titleOf(dm) : d.model)}${esc(d.reason)}`;
+    }).join('');
+    const targetModel = targetServer?.models?.find(m => m.id === shownJob?.model);
+    const jobLabel = targetModel ? titleOf(targetModel) : shownJob?.model;
+    const stCls = busy ? ' inventory-status-active' : shownJob?.phase === 'error' ? ' inventory-status-error' : '';
+    const progress = shownJob ? `<p class="machine-resources-note${stCls}" role="status">${busy ? loadingOrbit : ''}${jobHost}${modelName(jobLabel)}${esc(shownJob.message)}${busy ? ' · '+esc(shownJob.elapsed)+'s' : ''}${details}</p>` : '';
     if (data?.failed) return progress+`<p class="machine-resources-note">${peerHost}Local models unknown</p>`;
     if (!data?.inventory?.length) return progress;
     const names = data.inventory.map(s => s.label || s.provider);
@@ -102,45 +141,54 @@ const localInventory = (() => {
     const sections = data.inventory.map((server, i) => {
       const siblings = data.inventory.filter((_, j) => names[j] === names[i]);
       const index = new Set(siblings.map(s => s.url_index)).size === siblings.length ? server.url_index : siblings.indexOf(server);
-      const name = OrreryDemo.mask(names[i]) + (siblings.length > 1 ? ' · ' + (index + 1) : '');
-      const place = name + (machine.key ? ' · via ' + OrreryDemo.mask(machine.name) : '');
+      const name = names[i] + (siblings.length > 1 ? ' · ' + (index + 1) : '') + (server.gpu_label ? ' · ' + server.gpu_label : '');
+      const place = name + (machine.key ? ' · via ' + machine.name : '');
       const rows = [], unknown = [], idle = [];
       const gpus = server.gpus || [], assigned = new Set();
       const onActiveServer = active?.provider === server.provider && active?.url_index === server.url_index;
       const keepIdle = onActiveServer && server.unavailable && machine.op?.provider === server.provider && machine.op?.url_index === server.url_index;
       for (const model of server.models) {
-        const name = esc(OrreryDemo.mask(model.id));
+        const displayName = esc(titleOf(model));
         const isTarget = Boolean(onActiveServer && model.id === active.model);
         const showPhase = (isTarget && model.phase !== 'loading') ? 'active'
           : (keepIdle && model.phase === 'unknown' && machine.op.idle.has(model.id)) ? 'idle'
           : model.phase;
-        const users = model.users.map(u => OrreryDemo.mask(u.name) + ' · ' + u.state);
+        const users = model.users.map(u => u.name + ' · ' + u.state);
+        const gpuMeta = (!gpus.length || (showPhase === 'idle' && !isTarget)) ? gpuCount(model) : '', estMeta = approx(model.estimate);
         const phaseText = showPhase === 'active'
-          ? [(opLabels[running?.phase] || 'Checking activity') + (Number.isFinite(running?.elapsed) ? ' ' + Math.floor(running.elapsed) + 's' : ''), ...users].join(' · ')
+          ? ((gpuMeta || estMeta) ? [gpuMeta, estMeta].filter(Boolean).join(' · ')
+            : [(opLabels[running?.phase] || 'Checking activity') + (Number.isFinite(running?.elapsed) ? ' ' + Math.floor(running.elapsed) + 's' : ''), ...users].join(' · '))
+          : showPhase === 'ready' && (gpuMeta || estMeta)
+            ? ['Ready', gpuMeta, estMeta, ...users].filter(Boolean).join(' · ')
+          : showPhase === 'idle' && (gpuMeta || estMeta)
+            ? [gpuMeta, estMeta, ...users].filter(Boolean).join(' · ')
           : summary({ ...model, phase: showPhase }, false);
         // Idle rows already sit under “Not loaded”. Reuse that line for the missing action.
         const unsupported = showPhase === 'idle' && !busy && !model.review &&
           model.no_action_reason === 'manual_load_unsupported';
-        const state = esc(unsupported ? ['Manual load unsupported', ...users].join(' · ') : phaseText);
-        const slots = showPhase === 'idle' ? [] : [...new Set(model.slots)];
+        const blockedNote = !model.review?.token && model.review?.blocked ? model.review.blocked : '';
+        const state = esc(unsupported ? ['Manual load unsupported', ...users].join(' · ')
+          : blockedNote ? [phaseText, blockedNote].filter(Boolean).join(' · ') : phaseText);
+        const slots = showPhase === 'idle' || !gpus.length ? [] : [...new Set(model.slots)];
         const readings = slots.map(n => {
           assigned.add(n);
           return gpuReading(gpus[n], n);
         }).join('');
-        const orbit = (showPhase === 'loading' || showPhase === 'active') ? loadingOrbit : '';
-        const plan = !busy && model.review;
+        const orbit = (!(isTarget && (gpuMeta || estMeta)) && (showPhase === 'loading' || showPhase === 'active')) ? loadingOrbit : '';
+        const plan = model.review?.token ? model.review : null;
         const id = JSON.stringify([i, server.provider, model.url_index, model.id, plan]);
-        if (plan && machine.review === id) reviewing = true;
-        const action = plan ? `<button class="oc-btn oc-btn--standard oc-btn--auto" data-model-review="${esc(id)}">${plan.operation === 'load' ? 'Load' : 'Unload'}</button>` : '';
+        if (plan && !busy && machine.review === id) reviewing = true;
+        const action = !isTarget && plan ? `<button class="oc-btn oc-btn--standard oc-btn--auto" data-model-review="${esc(id)}"${busy ? ' disabled aria-disabled="true"' : ''}>${plan.operation === 'load' ? 'Load' : 'Unload'}</button>` : '';
+        const readyCls = (showPhase === 'ready' && (gpuMeta || estMeta)) || model.users.length ? ' class="inventory-users"' : '';
         (showPhase === 'idle' ? idle : showPhase === 'unknown' ? unknown : rows).push(
-          `<div class="inventory-row"><div><strong>${name}</strong>
-            <div${model.users.length ? ' class="inventory-users"' : ''}>${orbit}${state}</div></div>
+          `<div class="inventory-row"><div><strong>${displayName}</strong>
+            <div${readyCls}>${orbit}${state}</div></div>
             ${readings ? '<div class="inventory-readings">'+readings+'</div>' : ''}${action}</div>` +
-          (plan && machine.review === id ? reviewPanel(server, model, place) : ''));
+          (plan && !busy && machine.review === id ? reviewPanel(server, model, place) : ''));
       }
       // Keep unassigned GPUs separate. A server may report usage without a model-to-slot mapping.
       const metrics = gpus.map((gpu, n) => assigned.has(n) ? '' :
-        `<div class="inventory-device"><span>${esc(OrreryDemo.mask(gpu.label || ''))}</span>${gpuReading(gpu, n)}</div>`).join('');
+        `<div class="inventory-device"><span>${esc((gpu.label || ''))}</span>${gpuReading(gpu, n)}</div>`).join('');
       const more = idle.length ? `<details data-idle="${esc(JSON.stringify([machine.key, server.provider, server.url_index]))}"><summary>Not loaded · ${idle.length}</summary>${idle.join('')}</details>` : '';
       const note = [server.unavailable ? 'Status unavailable' : Number.isFinite(server.inflight) ? server.inflight+' in flight' : '',
         data.users_unknown || server.users_unknown ? 'Users unknown' : ''].filter(Boolean).join(' · ');
@@ -208,7 +256,7 @@ const localInventory = (() => {
   document.addEventListener('visibilitychange', flushPendingToast);
   window.addEventListener('focus', flushPendingToast);
   const modelReport = (machine, message, error = false) =>
-    report((machine.key && message ? OrreryDemo.mask(machine.op?.label || machine.name) + ' · ' : '') + message, error);
+    report((machine.key && message ? (machine.op?.label || machine.name) + ' · ' : '') + message, error);
   function settleOp(machine, data, failed) {
     const op = machine.op;
     if (!op) return;
@@ -231,8 +279,8 @@ const localInventory = (() => {
     const w = machine.op;
     if (!w) return;
     machine.op = null; clearTimeout(machine.watchTimer); machine.watchTimer = 0;
-    const model = OrreryDemo.mask(job?.model || w.model);
-    const place = machine.key ? ' on ' + OrreryDemo.mask(where || w.label || machine.name) : '';
+    const model = (job?.model || w.model);
+    const place = machine.key ? ' on ' + (where || w.label || machine.name) : '';
     const op = w.operation, msg = String(job?.message || 'Failed.');
     const isError = failed || !job || job.phase !== 'done';
     const text = (failed || !job) ? `${model}${place} · Result unconfirmed. Check server status.`
@@ -448,14 +496,14 @@ const localInventory = (() => {
     const here = local?.snapshot?.commits;
     const there = machine.snapshot?.commits;
     if (!programs.some(([key]) => here?.[key] && there?.[key] && here[key] !== there[key])) return '';
-    return [local, machine].map(({name, snapshot: {commits}}) => [OrreryDemo.mask(name),
+    return [local, machine].map(({name, snapshot: {commits}}) => [name,
       ...programs.filter(([key]) => commits[key]).map(([key, label]) => `${label} ${String(commits[key]).slice(0, 7)}`),
     ].join(' · ')).join('\n');
   }
 
   function renderMachine(machine) {
     const {snapshot} = machine;
-    const name = esc(OrreryDemo.mask(machine.name));
+    const name = esc(machine.name);
     const color = machine.color ? ` style="--cloud-ink:${machine.color}"` : '';
     const reasons = snapshot?.saturation_reasons || [];
     const note = reasons.length ? `<span data-saturated title="${esc(reasons.join(', '))}">Saturated</span>` :
@@ -536,7 +584,7 @@ const localInventory = (() => {
     }
     const detail = busiest?.meter.detail;
     const label = busiest
-      ? `${OrreryDemo.mask(busiest.machine.name)} · ${busiest.meter.name} · ${value}${detail ? ` (${detail})` : ''}${previous ? ' · Last reading' : ''}`
+      ? `${busiest.machine.name} · ${busiest.meter.name} · ${value}${detail ? ` (${detail})` : ''}${previous ? ' · Last reading' : ''}`
       : 'No machine resource readings available';
     if (trigger.dataset.tip !== label) {
       setAttr(trigger, 'data-tip', label);

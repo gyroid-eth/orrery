@@ -43,14 +43,11 @@ window.OrreryUnpushedWork = function (options) {
         !count(data.more) || typeof data.unchecked !== 'boolean' || !Number.isFinite(Date.parse(data.checked_at))) {
       return 'Could not check';
     }
-    // Folder labels and other reservers need not be in the Demo word list.
-    // Keep them out of the DOM altogether, including hidden and copyable text.
-    const demo = window.OrreryDemo?.on;
     const result = document.createDocumentFragment();
     const when = new Date(data.checked_at);
     add(result, 'time', 'Checked ' + when.toLocaleTimeString()).dateTime = when.toISOString();
     if (!data.known) add(result, 'div', 'Unknown');
-    for (const [index, place] of data.places.entries()) {
+    for (const place of data.places) {
       if (!place || typeof place.folder !== 'string' || !place.folder ||
           !(place.repository === null || typeof place.repository === 'string') ||
           !['git', 'no_remote', 'no_remote_refs', 'unavailable', 'not_git', 'missing'].includes(place.state) ||
@@ -59,14 +56,11 @@ window.OrreryUnpushedWork = function (options) {
         return 'Could not check';
       }
       const row = add(result, 'div', '');
-      add(row, 'bdi', demo ? 'Place ' + (index + 1) :
-        place.folder + (place.repository ? ' (' + place.repository + ')' : ''));
+      add(row, 'bdi', place.folder + (place.repository ? ' (' + place.repository + ')' : ''));
       add(row, 'span', summary(place));
       if (place.shared_with.length) {
-        const total = place.shared_with.length + place.shared_more;
         const more = place.shared_more ? ' +' + place.shared_more : '';
-        add(row, 'small', 'Also reserved by ' + (demo ? total + (total === 1 ? ' other' : ' others') :
-          place.shared_with.join(', ') + more));
+        add(row, 'small', 'Also reserved by ' + place.shared_with.join(', ') + more);
       }
     }
     if (data.more) add(result, 'small', data.more + ' more ' + (data.more === 1 ? 'place' : 'places'));
@@ -146,11 +140,5 @@ window.OrreryUnpushedWork = function (options) {
     if (!opened.unsupported && !card.contains(opened.section)) card.append(opened.section);
   }
 
-  new MutationObserver(() => {
-    if (!opened?.data) return;
-    if (!current(opened)) return close();
-    opened.result.replaceChildren(render(opened.data, opened.name));
-    position(opened.anchor);
-  }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-demo']});
   return {show, close};
 };

@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import socket
@@ -328,6 +329,68 @@ def test_shutdown_rechecks_at_the_deadline(monkeypatch, state):
     assert clock == 0.3
     assert ("process_exited_at" in timings) is (state != "still running")
     assert ("port_cleared_at" in timings) is (state != "port occupied")
+
+
+def test_log_restart_keeps_every_emitted_waited_operation_and_drops_untrusted(tmp_path, monkeypatch):
+    """Every operation name that cockpit.html, orrery_backend.py, or
+    backend_lifecycle.py can record in waited must survive _log_restart."""
+    app = backend.create_app("tmux")
+    write_route_map = {
+        "/api/exit": "exit",
+        "/api/jump": "restart",
+        "/telemetry/session-action": "permission restart",
+    }
+    emitted = set(backend.COCKPIT_OPERATIONS) | {
+        "restart", "cockpit write", "terminal action", "checkout",
+    }
+    for route in app.router.routes():
+        if route.method in {"GET", "HEAD", "OPTIONS"} or route.resource is None:
+            continue
+        canonical = route.resource.canonical
+        if canonical == backend.BACKEND_RESTART_ROUTE:
+            continue
+        emitted.add(write_route_map.get(canonical, canonical))
+
+    html = (ROOT / "bridge" / "cockpit.html").read_text(encoding="utf-8")
+    local_ops_match = re.search(r"const localOps=\[(.*?)\]\.filter\(Boolean\);", html, re.S)
+    assert local_ops_match is not None
+    emitted.update(re.findall(r"&&'([^']+)'", local_ops_match.group(1)))
+    for call in re.findall(r"beginBackendOperation\(([^)]+)\)", html):
+        emitted.update(re.findall(r"'([^']+)'", call))
+
+    # Sanity check: ensure write routes (previously dropped) are actually represented.
+    assert "/telemetry/spawn" in emitted
+    assert "/telemetry/prefs" in emitted
+    assert "/_mobile/terminal/{operation}" in emitted
+
+    untrusted = [
+        "/tmp/local/file",
+        "/etc/passwd",
+        "/telemetry/spawn?secret=1",
+        "/telemetry/../secret",
+        "/telemetry/",
+        "/telemetry/" + "a" * 130,
+        "unknown op",
+        "",
+        None,
+        42,
+    ]
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(lifecycle, "read_health", lambda _port: None)
+    lifecycle._log_restart(
+        {
+            "boot": "1-123",
+            "running_commit": "a" * 40,
+            "installed_commit": "b" * 40,
+            "waited": [*sorted(emitted), *untrusted],
+            "error": None,
+        },
+        1,
+        tmp_path,
+        RUNTIME,
+    )
+    record = json.loads((tmp_path / "state/orrery/backend-updates.jsonl").read_text(encoding="utf-8"))
+    assert record["waited"] == sorted(emitted)
 
 
 SERVER = """\

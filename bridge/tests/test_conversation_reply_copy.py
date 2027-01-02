@@ -33,6 +33,31 @@ def open_reader(cockpit, events):  # noqa: F811
     return js, wait
 
 
+def test_read_reply(cockpit):
+    story = '夜の森で。' * 2000
+    js, wait = open_reader(cockpit, [event('user','Ask',role='user'),event('reply',REPLY+story)])
+    js("""window.spoken=[];
+      window.OrreryPdfSpeech={...OrreryPdfSpeech,watch:async(_,signal)=>signal?new Promise(()=>{}):{},
+        read:async({viewer,signal})=>{
+          window.readSignal=signal;
+          for(let i=1;i<=viewer.pageCount();i++)spoken.push(viewer.body(i).text);
+          return new Promise(done=>signal.addEventListener('abort',()=>done({status:'stopped'})));
+        }};
+      window.speak=row('reply').querySelector('.read-reply');speak.click()""")
+    wait("spoken.length>0")
+    words=js("spoken.join('')")
+    assert words.endswith(story) and "print('x')" not in words and 'https:' not in words
+    assert js("speak.title==='Stop reading' && !row('user').querySelector('.read-reply')")
+    js("speak.click()")
+    assert js("readSignal.aborted && speak.title==='Read reply'")
+    js("speak.click()")
+    wait("!readSignal.aborted")
+    js("row('reply').scrollIntoView({block:'start'})")
+    assert js("!readSignal.aborted")
+    js("conversationView.close()")
+    assert js("readSignal.aborted")
+
+
 def test_copy_gives_the_recorded_markdown_and_says_so(cockpit):  # noqa: F811
     js, wait = open_reader(cockpit, [
         event("first", "Please check"), event("mine", "My words", role="user"), event("tool", "Read", kind="tool"),

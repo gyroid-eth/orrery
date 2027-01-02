@@ -90,11 +90,11 @@ def test_partial_send_only_retries_the_missing_recipient(cockpit, first):
 
 
 @pytest.mark.parametrize('cockpit', ['reply-demo'], indirect=True)
-def test_demo_masks_names_and_previews_without_disabling_remove(cockpit):
+def test_demo_keeps_previews_and_remove(cockpit):
     js, wait, _ = choose(cockpit)
     wait('OrreryDemo.on')
-    assert not js("document.querySelector('#promptFiles img')")
-    assert 'Lake.png' not in js("document.querySelector('#promptFiles').outerHTML")
+    wait("document.querySelector('#promptFiles img')?.naturalWidth>0")
+    assert 'Lake.png' in js("document.querySelector('#promptFiles').innerText")
     js.press('#promptFiles .prompt-file-remove')
     assert js('promptFiles.entries.length') == 2
 

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -686,13 +687,49 @@ def test_watcher_enters_only_the_verified_native_draft(monkeypatch, tmp_path, ha
         assert reasons == [case.get('reason', problem).replace('-', '_')]
 
 
+@pytest.mark.parametrize('scope', ['user', 'repo'])
+def test_codex_skill_agents_dirs(tmp_path, monkeypatch, scope):
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'child.codex-home'))
+    bridge = backend.SessionTmuxBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux', history_dir=tmp_path))
+    repo = tmp_path / 'sample repo'
+    cwd = repo / 'src'
+    cwd.mkdir(parents=True)
+    (repo / '.git').touch()
+    root = Path.home() if scope == 'user' else repo
+    skill = root / '.agents/skills/example'
+    skill.mkdir(parents=True)
+    (skill / 'SKILL.md').touch()
+    assert bridge.codex_skill_prompt('/example arg') == ('$example arg' if scope == 'user' else '/example arg')
+    if scope == 'repo':
+        assert bridge.codex_skill_prompt('/example arg', str(cwd)) == '$example arg'
+        (cwd / '.git').mkdir()
+        assert bridge.codex_skill_prompt('/example arg', str(cwd)) == '/example arg'
+
+
+def test_codex_skill_prefix_preserves_arguments_and_builtins(tmp_path, monkeypatch):
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path))
+    bridge = backend.SessionTmuxBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux', history_dir=tmp_path))
+    for name in ('log', 'compact', 'logout', 'new', 'quit'):
+        skill = tmp_path / 'skills' / name
+        skill.mkdir(parents=True)
+        (skill / 'SKILL.md').touch()
+    assert bridge.codex_skill_prompt('  /log 記録 /path\n続き') == '  $log 記録 /path\n続き'
+    for text in ('/logbook', '/log/test', '/log.txt', '/log!', '/logout', '/new', '/quit', '/compact',
+                 'explain /log', '$log', '/tmp/example', '/unknown'):
+        assert bridge.codex_skill_prompt(text) == text
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize('harness,case', [
     *SUBMISSION_CASES,
+    pytest.param('codex', dict(text='/log', ready=False, problem='refused'), id='codex-slash-missing'),
+    *(pytest.param(s.values[0], dict(s.values[1], typed='/log'), id=s.id+'-mobile')
+      for s in SUBMISSION_CASES if s.id.endswith('-skill-log') or s.id=='agy-navigation-three-steps'),
     pytest.param('hermes', HERMES_UNFRAMED_ECHO, id='hermes-unframed-echo-after-resize'),
 ])
 async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_path, harness, case):
-    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+    bridge = backend.SessionTmuxBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
                                                             history_dir=tmp_path))
     bridge.master_fd = 100
     monkeypatch.setattr(bridge, '_read_ready', lambda: None)
@@ -721,7 +758,9 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
             before_first()
         args = shlex.split(data.decode())
         rows = []
-        if args[0] == 'display-message':
+        if args[0] == 'display-message' and args[-1] == '#{pane_current_path}':
+            rows = [str(tmp_path)]
+        elif args[0] == 'display-message':
             rows = [native_meta(stage, generation=stage.get('generation', generation))]
             metadata_reads += 1
             if next_stage is not None:
@@ -746,11 +785,28 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
 
     monkeypatch.setattr(bridge, '_write_master', write)
     diagnostics = {}
-    result = await bridge.submit_prompt('%1', case['text'], diagnostics=diagnostics)
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path))
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    if 'typed' in case:
+        skill = tmp_path / '.agents/skills/log'
+        skill.mkdir(parents=True)
+        (skill / 'SKILL.md').touch()
+        @contextlib.contextmanager
+        def admission(deadline):
+            events.append('admit')
+            yield dict(session='Fixture', pane_id='%1', incarnation=bridge._incarnation)
+        result = await bridge.send_confirmed_input('%1', case['typed'], admission=admission,
+            valid=lambda: True, claim=lambda: True, diagnostics=diagnostics)
+    else:
+        result = await bridge.submit_prompt('%1', case['text'], diagnostics=diagnostics)
     assert keys == [*case.get('keys', []), *(['C-m'] if should_enter else [])]
     assert_navigation_observations(events, stop_after_move=case.get('stop_after_move', False))
     if accepted:
         assert result == 'accepted'
+    elif case.get('problem') == 'refused':
+        assert result == 'refused' and diagnostics['reason'] == 'unsafe-slash-prefix'
+    elif 'typed' in case:
+        assert result == 'unknown' and diagnostics['reason'] == 'completion-mismatch'
     elif 'reason' in case:
         assert result == 'unknown' and diagnostics == {'reason': case['reason']}
     elif should_enter:
@@ -833,7 +889,8 @@ async def test_a_slow_antigravity_has_time_to_show_the_paste_and_take_enter(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('representation,change', [
-    ('literal', None), ('collapsed', None), ('wrapped', None),
+    ('literal', None), ('collapsed', None), ('wrapped', None), ('queue-stream', None),
+    ('queue-stream', 'continued'), ('queue-stream', 'edited'), ('queue-stream', 'question'),
     ('collapsed', 'draft'), ('wrapped', 'trailing-space'),
     ('collapsed', 'pane'), ('collapsed', 'generation'), ('collapsed', 'approval'),
     ('collapsed', 'draft-spinner'), ('collapsed', 'clipped-draft-spinner'),
@@ -849,9 +906,11 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
     monkeypatch.setattr(submission, 'POLL', .001)
     monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', .003)
 
-    text = 'Message reference' if representation == 'literal' else 'Message reference\n> Follow-up'
+    streaming = representation == 'queue-stream'
+    text = 'Message reference' if representation == 'literal' or streaming else 'Message reference\n> Follow-up'
     draft_rows = {
         'literal': ['> ' + text],
+        'queue-stream': ['> ' + text],
         'collapsed': ['> [Pasted text #1 +2 lines]'],
         'wrapped': ['> Message', '  reference', '> Follow-up'],
     }[representation]
@@ -873,6 +932,10 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
 
     empty = snapshot(['> '])
     draft = snapshot(draft_rows, clipped=clipped_rows)
+    if streaming:
+        for frame in (empty, draft):
+            frame['lines'].insert(0, '  Starting')
+            frame['meta'][0] = '3'
     if change == 'approval':
         from question_screen import AGY_APPROVAL_CONTROLS
         draft['lines'].append(AGY_APPROVAL_CONTROLS)
@@ -889,6 +952,8 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
         rows = []
         if args[0] == 'display-message':
             metadata = native_meta(stage, generation=generation)
+            if streaming:
+                metadata += '\t'
             if change == 'pane' and attempts:
                 fields = metadata.split('\t')
                 fields[3] = '201'
@@ -907,10 +972,17 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
         elif args[0] == 'if-shell':
             assert fixture_key(args) == 'C-m'
             attempts.append(args[4])
-            if len(attempts) == 1:
+            if change == 'continued' or len(attempts) == 1:
                 generation = '' if change == 'generation' else '11'
                 bridge._approval_revisions['%1'] = 1
-                if draft_spinner_changed:
+                if streaming:
+                    draft['lines'][0] = '  More output'
+                    if change == 'edited':
+                        draft['lines'][3] = '> Other input'
+                    if change == 'question':
+                        from question_screen import AGY_APPROVAL_CONTROLS
+                        draft['lines'].append(AGY_APPROVAL_CONTROLS)
+                elif draft_spinner_changed:
                     draft['lines'][3 - clipped_rows] = '⠄ Working…'
                 else:
                     draft['lines'][0] = '⠂ Working…'
@@ -930,9 +1002,9 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
 
     monkeypatch.setattr(bridge, '_write_master', write)
     diagnostics = {}
-    result = await bridge.submit_prompt('%1', text, diagnostics=diagnostics)
+    result = await bridge.submit_prompt('%1', text, mode='queue' if streaming else None, diagnostics=diagnostics)
     assert paste_count == 1
-    assert len(attempts) == (1 if change else 2)
+    assert len(attempts) == (5 if change == 'continued' else 1 if change else 2)
     assert ',10:' in attempts[0]
     if change:
         assert result == 'unknown' and diagnostics == {'reason': 'screen-changed-before-key'}
@@ -2591,7 +2663,11 @@ async def test_host_steer_dispatches_one_non_interrupting_key(monkeypatch, tmp_p
     ('claude', '', 'output-race-before-first-byte', True),
 ])
 async def test_host_steer_refuses_changed_or_unverified_state(monkeypatch, tmp_path, editor, mode, failure, pastes):
-    result, _, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure)
+    result, diagnostics, writes, _ = await run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure)
+    if failure in ('restart-before-paste', 'proof-reversed-at-server-paste'):
+        assert diagnostics == {'reason': 'steer-unavailable', 'detail': 'screen-busy'}
+    if pastes:
+        assert diagnostics['reason'] != 'steer-unavailable'
     assert result in ({'refused', 'unknown'} if pastes else {'refused'})
     assert writes in ([['paste-buffer'], ['paste-buffer', 'BSpace']] if pastes else [[]])
 

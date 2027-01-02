@@ -587,7 +587,8 @@ def steer_capture(editor, width, rows, y, x):
 
 @pytest.mark.parametrize('width', [47, 60, 80, 81])
 @pytest.mark.parametrize('sample', ['画面の表示を確認してください。', 'Please check the screen. '])
-def test_narrow_steer_wrap(width, sample):
+@pytest.mark.parametrize('editor', ['claude', 'agy'])
+def test_narrow_steer_wrap(width, sample, editor):
     text = sample * 6 + 'OK'
     parts, column = wrap_notice('', text, width - 4)
     if not parts[-1]:
@@ -595,7 +596,11 @@ def test_narrow_steer_wrap(width, sample):
         column = width - 4
     border = '─' * width
     rows = [border, '❯ ' + parts[0].rstrip(), *('  ' + row.rstrip() for row in parts[1:]), border]
-    view = steer_capture('claude', width, rows, len(parts), column + 2)
+    if editor == 'agy':
+        rows[1] = '> ' + parts[0].rstrip()
+        rows.insert(0, '⣯ Running command... 4s')
+        rows.append('accept-edits · Fixture · low')
+    view = steer_capture(editor, width, rows, len(parts) + (editor == 'agy'), column + 2)
     assert submission.steer_draft_matches(submission.rendered_steer(view, text, rows), text)
     changed = text.replace(sample, 'edited', 1)
     assert not submission.steer_draft_matches(submission.rendered_steer(view, changed, rows), changed)

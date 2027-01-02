@@ -227,7 +227,7 @@ def test_managed_browser_restart_keeps_the_same_id_before_and_after_exit(browser
 
 def test_cockpit_launch_uses_displayed_browser_and_settings_link(tour_browser):
     _, evaluate = tour_browser
-    result = evaluate("""(async()=>{
+    result = evaluate("""window.browserSettingsCheck=(async()=>{
       const status={state:'approval',reason:'Choose Allow in Brave Browser for /Users/mira/private and https://hidden.test.',unavailable:false};
       const catalog={runtime_mode:'legacy',providers:[{id:'claude',label:'Claude',models:[{
         id:'claude-sonnet-5',label:'Sonnet',harnesses:[{id:'claude-code',label:'Claude Code',available:true,default:true}]
@@ -257,10 +257,6 @@ def test_cockpit_launch_uses_displayed_browser_and_settings_link(tour_browser):
         ]})));
         return oldFetch(url,options);
       };
-      const prevDemoOn=OrreryDemo.on,prevDemoMask=OrreryDemo.mask;
-      OrreryDemo.on=true;
-      OrreryDemo.mask=OrreryDemoMask.create({users:['mira'],hosts:[],hideLocations:false}).mask;
-      try {
       openSpawnModal();
       await loadSpawnCatalog();
       selProvider='claude';selHarness='claude-code';selModel='claude-sonnet-5';
@@ -289,7 +285,7 @@ def test_cockpit_launch_uses_displayed_browser_and_settings_link(tour_browser):
         modalClosed:!spawnOverlay.classList.contains('on'),readiness:ready.textContent};
       const select=document.getElementById('personalBrowserSelect');
       select.value='edge';select.dispatchEvent(new Event('change',{bubbles:true}));
-      await waitFor(()=>feedback.textContent==='Saved.'&&ready.textContent.includes('Open the selected browser'));
+      await waitFor(()=>feedback.textContent==='Saved.'&&ready.textContent.includes('Start Edge at /Users/mira/workspace/private'));
       const afterSave={feedback:feedback.textContent,readiness:ready.textContent};
       popover.hidePopover();
       catalog.browser.personal.status_by_harness['claude-code']={state:'ready',reason:'',unavailable:false};
@@ -306,24 +302,20 @@ def test_cockpit_launch_uses_displayed_browser_and_settings_link(tour_browser):
       renderSpawnTools();updateSpawnAvailability();
       const legacy={payload:spawnToolOptions().tools,link:!spawnBrowserSettings.hidden};
       return {first,second,afterSave,afterReopen,refreshed,legacy};
-      } finally {
-        OrreryDemo.on=prevDemoOn;
-        OrreryDemo.mask=prevDemoMask;
-      }
     })()""")
     assert result["first"]["payload"] == {
         "browser_mode": "personal", "personal_browser": "brave", "mcp": ["cua-driver"],
     }
     assert result["first"]["link"] and "Choose Allow" in result["first"]["notice"]
     assert "Brave Browser" in result["first"]["title"]
-    assert "/Users/mira" not in result["first"]["notice"] and "hidden.test" not in result["first"]["title"]
+    assert "/Users/mira" in result["first"]["notice"] and "hidden.test" in result["first"]["title"]
     assert result["first"]["strictLocations"] is False
-    assert result["first"]["folder"] == ["Workspace"] * 3
-    assert "FixtureTeam" in result["first"]["folderPicker"] and "/Users/mira" not in result["first"]["folderPicker"]
+    assert result["first"]["folder"] == ["FixtureTeam", result["first"]["storedPath"], "Folder: " + result["first"]["storedPath"]]
+    assert "FixtureTeam" in result["first"]["folderPicker"] and "/Users/mira" in result["first"]["folderPicker"]
     assert result["first"]["storedPath"] == "/Users/mira/workspace/FixtureTeam"
-    assert result["second"] == {"active": "true", "selected": "brave", "profile": "[profile 1]",
-                                "modalClosed": True, "readiness": "Choose Allow when the browser asks to debug."}
-    assert result["afterSave"] == {"feedback": "Saved.", "readiness": "Open the selected browser."}
+    assert result["second"] == {"active": "true", "selected": "brave", "profile": "Private Fixture",
+                                "modalClosed": True, "readiness": "Choose Allow in Brave Browser for /Users/mira/private and https://hidden.test."}
+    assert result["afterSave"] == {"feedback": "Saved.", "readiness": "Start Edge at /Users/mira/workspace/private."}
     assert result["afterReopen"] == {"readiness": "Ready for remote debugging.", "selected": "edge"}
     assert result["refreshed"] == "edge"
     assert "personal_browser" not in result["legacy"]["payload"] and not result["legacy"]["link"]

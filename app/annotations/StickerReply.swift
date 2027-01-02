@@ -397,7 +397,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
     private func dictate() {
         if let voice { voice.stop(); return }
-        guard !locked, !picking, !isHidden, StickerMask.shared.allowsVoice,
+        guard !locked, !picking, !isHidden,
               Bundle.main.object(forInfoDictionaryKey:"NSMicrophoneUsageDescription") != nil,
               let route = channel.voiceRoute else { refresh("Voice unavailable. Check Cockpit."); return }
         guard !input.hasMarkedText() else { refresh("Finish composing first."); return }
@@ -413,7 +413,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
             guard let self, let take, self.voice === take else { return }
             self.voice = nil
             self.refresh(error)
-            guard let text, StickerMask.shared.allowsVoice else { return }
+            guard let text else { return }
             guard !self.isHidden, self.window?.isVisible == true, self.input.isEditable,
                   !self.input.hasMarkedText(), self.channel.voiceRoute == route,
                   generation == self.revision, draft == self.input.string, at <= (draft as NSString).length
@@ -638,8 +638,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         refresh()
     }
     func redrawLabels() {
-        if !StickerMask.shared.allowsVoice { cancelVoice() }
-        mic.isEnabled = StickerMask.shared.allowsVoice && channel.ready && !locked && !picking && (voice?.recording ?? true)
+        mic.isEnabled = channel.ready && !locked && !picking && (voice?.recording ?? true)
         let mask = StickerMask.shared
         input.toolTip = mask.text("Return or ⌘↵ to send. Shift+Return for a new line.")
         attach.refreshHint()
@@ -668,7 +667,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         mic.symbol(voice == nil ? "mic" : voice?.recording == true ? "stop.fill" : "ellipsis",help:label)
         mic.setAccessibilityLabel(label)
         mic.needsDisplay = true
-        mic.isEnabled = StickerMask.shared.allowsVoice && channel.ready && !locked && !picking && (voice?.recording ?? true)
+        mic.isEnabled = channel.ready && !locked && !picking && (voice?.recording ?? true)
         if channel.needsCutover {
             locked = true
             input.isEditable = false

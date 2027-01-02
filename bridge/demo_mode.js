@@ -35,7 +35,7 @@
   const WORDS_KEY='orrery.demo-mask-words.v1';
   const LOCATIONS_KEY='orrery.demo-mask-locations.v1';
   const bootstrap=window.OrreryDemoBootstrap||null;
-  const ATTRIBUTES=['title','aria-label','aria-description','alt','placeholder','data-tip','data-tooltip','data-title'];
+  const ATTRIBUTES=['title','aria-label','aria-description','alt','placeholder','data-tip','data-tooltip','data-title','data-text'];
   const SKIP=new Set(['SCRIPT','STYLE','NOSCRIPT','TEXTAREA']);
   const IDENTITY_TIMEOUT_MS=5000;
 
@@ -122,6 +122,10 @@
 
   const html=document.documentElement;
   html.setAttribute('data-demo','pending');
+  const FRAME_STYLE=
+    '.demo-field-mask{position:absolute;pointer-events:none;overflow:hidden;box-sizing:border-box;'+
+    'border-color:transparent!important;background:transparent!important;z-index:1}'+
+    '.demo-field-mask>span{display:block;white-space:pre-wrap;word-wrap:break-word}';
   const style=document.createElement('style');
   style.textContent=
     'html[data-demo="pending"] body,html[data-demo="failed"] body{visibility:hidden}'+
@@ -133,9 +137,7 @@
     'font:600 10px/1 "IBM Plex Mono",Menlo,monospace;letter-spacing:.12em;padding:4px 6px;'+
     'border:1px solid currentColor;border-radius:3px;opacity:.55;color:var(--muted,#9a968a);'+
     'background:var(--bg,#0a0a0c)}'+
-    '.demo-field-mask{position:absolute;pointer-events:none;overflow:hidden;box-sizing:border-box;'+
-    'border-color:transparent!important;background:transparent!important;z-index:1}'+
-    '.demo-field-mask>span{display:block;white-space:pre-wrap;word-wrap:break-word}';
+    FRAME_STYLE;
   document.head.appendChild(style);
 
   // ---------------------------------------------------------------- terminal rows
@@ -185,7 +187,7 @@
   const originals=new WeakMap(); // text node -> {original, masked, by: the masker used}
   const attributeOriginals=new WeakMap();
   let remasking=false;
-  function maskText(node){
+  function maskText(node,walking=false){
     if(node.parentElement?.htmlTokenEditor)return;
     // Native operation labels are UI chrome, not paths/commands/recipients.
     // Only this app-created leaf is exempt; its target remains normal text.
@@ -193,13 +195,29 @@
     const row=rowOf(node);
     if(row){pendingRows.add(row);return;}
     const shown=node.nodeValue;
-    if(!shown)return;
     const kept=originals.get(node);
     // Our own write comes back through the observer: nothing to do. Text that was
     // off the page during a refresh still has the earlier masker's words.
     if(!remasking&&kept&&kept.masked===shown&&kept.by===api.project)return;
-    const value=kept&&kept.masked===shown?kept.original:shown;
     const wholePath=node.parentElement?.hasAttribute('data-demo-path');
+    // A directory has a <wbr> after each slash. Match the entire path, then
+    // write back at its original breaks, even after a single [path] marker.
+    if(wholePath&&node.parentElement.firstElementChild?.tagName==='WBR'){
+      if(walking&&node.previousSibling)return;
+      const parts=Array.from(node.parentElement.childNodes).filter(n=>n.nodeType===3);
+      const path=parts.map(n=>realSlice(n)).join('');
+      const view=api.projectText(path,{wholePath:true});
+      let from=0;
+      for(const part of parts){
+        const slash=path.indexOf('/',from);
+        const to=slash<0?path.length:slash+1;
+        view.write(part,view.shownOffset(from),view.shownOffset(to));
+        from=to;
+      }
+      return;
+    }
+    if(!shown)return;
+    const value=kept&&kept.masked===shown?kept.original:shown;
     const literalPath=node.parentElement?.getAttribute('data-demo-path-value');
     const {text:masked,ranges}=api.project(value,{wholePath,literalPath});
     if(masked!==value){originals.set(node,{original:value,masked,ranges,by:api.project});node.nodeValue=masked;}
@@ -219,7 +237,7 @@
       if(!value){kept.delete(name);continue;}
       const original=kept.get(name),real=original&&original.masked===value?original.original:value;
       const literalPath=element.getAttribute('data-demo-path-value');
-      const wholePath=name==='alt'&&element.hasAttribute('data-demo-path');
+      const wholePath=['alt','title','aria-label'].includes(name)&&element.hasAttribute('data-demo-path');
       const {text:masked}=api.project(real,{literalPath,wholePath});
       if(masked!==real)kept.set(name,{original:real,masked});else kept.delete(name);
       if(masked!==value)element.setAttribute(name,masked);
@@ -242,18 +260,18 @@
     });
     let node;
     while((node=walker.nextNode())){
-      if(node.nodeType===3)maskText(node);else maskAttributes(node);
+      if(node.nodeType===3)maskText(node,true);else maskAttributes(node);
     }
     maskRows();
   }
   api.maskContent=walk;
   // Motion divides text only after projection. Keep the original offsets on
   // the new text nodes for the same selection-copy behavior as ordinary DOM.
-  api.projectText=function(value,{streaming=false}={}){
+  api.projectText=function(value,{streaming=false,wholePath=false}={}){
     const node=typeof value==='string'?null:value,kept=node&&originals.get(node);
     const original=node?(kept?.masked===node.data?kept.original:node.data):value;
     const parent=node?.parentElement;
-    const {text,ranges}=api.project(original,{streaming,wholePath:parent?.hasAttribute('data-demo-path'),
+    const {text,ranges}=api.project(original,{streaming,wholePath:wholePath||parent?.hasAttribute('data-demo-path'),
       literalPath:parent?.getAttribute('data-demo-path-value')});
     const offset=(at,end=false)=>window.OrreryDemoMask.originalOffset(at,ranges,end);
     function shownOffset(at){
@@ -436,6 +454,18 @@
     };
   }
 
+  function syncFrameDoc(doc,on){
+    if(!doc||!doc.documentElement)return;
+    if(!doc.querySelector?.('style[data-orrery-demo-frame]')){
+      const frameStyle=doc.createElement('style');
+      frameStyle.id='orrery-demo-frame-style';
+      frameStyle.setAttribute('data-orrery-demo-frame','');
+      frameStyle.textContent=FRAME_STYLE;
+      (doc.head||doc.documentElement).appendChild(frameStyle);
+    }
+    doc.documentElement.setAttribute('data-demo',on?'on':'off');
+  }
+
   /* A frame is hidden whenever it may be showing a document that is not yet
      masked: from the moment its src changes or its page unloads, until the
      next document has been observed (which masks it as it is parsed). */
@@ -455,6 +485,7 @@
       if(doc&&doc.documentElement&&doc!==waitingFor){
         if(!doc.__orreryDemoObserved){
           release?.();
+          syncFrameDoc(doc,api.on);
           const unobserve=observe(doc),view=doc.defaultView;
           const leave=()=>{hide();waitingFor=doc;release();};
           view?.addEventListener('pagehide',leave,{once:true});
@@ -520,6 +551,19 @@
     panel.querySelector('.demo-plain').href=plain.toString();
     panel.querySelector('.demo-retry').addEventListener('click',()=>{panel.remove();html.setAttribute('data-demo','pending');load();});
   }
+  function hasOwnDemoBadge(){
+    return Boolean(window.OrreryMobileDemo||document.querySelector('.mobile-brand,.reader-bar'));
+  }
+  // Settings may learn account and machine names after the initial identity read.
+  // Keep them local to this document, separate from the user's saved words.
+  const identityWords=new Set();
+  let activeRules;
+  api.addIdentityWords=values=>{
+    if(!api.on)return;
+    const size=identityWords.size;
+    for(const value of values)if(typeof value==='string'&&value.trim().length>=2)identityWords.add(value.trim());
+    if(activeRules&&size!==identityWords.size)api.refresh(activeRules);
+  };
   function load(){
     const abort=typeof AbortController==='function'?new AbortController():null;
     const timer=setTimeout(()=>abort&&abort.abort(),IDENTITY_TIMEOUT_MS);
@@ -530,14 +574,17 @@
       }))
       .then(identity=>{
         clearTimeout(timer);
-        const masker=window.OrreryDemoMask.create({...(identity||{}),words:words(location.search),hideLocations:storedLocations()});
+        activeRules={on:true,identity,words:words(location.search)};
+        const masker=window.OrreryDemoMask.create({...identity,words:activeRules.words,contacts:[...identityWords],hideLocations:storedLocations()});
         if(!masker.active)throw new Error('the backend returned no names');
         api.known=true;useMasker(masker);
         const start=()=>{
           observe(document);
-          const badge=document.createElement('div');
-          badge.className='demo-badge';badge.setAttribute('aria-label','Demo mode');badge.textContent='DEMO';
-          document.body.appendChild(badge);
+          if(!hasOwnDemoBadge()){
+            const badge=document.createElement('div');
+            badge.className='demo-badge';badge.setAttribute('aria-label','Demo mode');badge.textContent='DEMO';
+            document.body.appendChild(badge);
+          }
           window.addEventListener('copy',realCopy);
           requestAnimationFrame(followFields);
           html.setAttribute('data-demo','on');
@@ -552,14 +599,21 @@
       });
   }
   api.refresh=function({on,identity,words:extra}){
-    const masker=on?window.OrreryDemoMask.create({...identity,words:extra,hideLocations:storedLocations()}):null;
+    activeRules={on,identity,words:extra};
+    const masker=on?window.OrreryDemoMask.create({...identity,words:extra,contacts:[...identityWords],hideLocations:storedLocations()}):null;
     if(on&&!masker.active)throw new Error('No names to mask');
     api.on=on;useMasker(masker);remasking=true;
     try{
-      const visit=doc=>{walk(doc.documentElement);for(const frame of doc.querySelectorAll('iframe')){try{if(frame.contentDocument)visit(frame.contentDocument);}catch(_){}}};
+      const visit=doc=>{
+        if(doc!==document)syncFrameDoc(doc,on);
+        walk(doc.documentElement);
+        for(const frame of doc.querySelectorAll('iframe')){
+          try{if(frame.contentDocument)visit(frame.contentDocument);}catch(_){}
+        }
+      };
       visit(document);for(const field of fields)syncField(field);
     }finally{remasking=false;}
-    const badge=document.querySelector('.demo-badge');if(badge)badge.hidden=!on;
+    const badge=document.querySelector('.demo-badge');if(badge)badge.hidden=!on||hasOwnDemoBadge();
     html.setAttribute('data-demo',on?'on':'off');
   };
   load();

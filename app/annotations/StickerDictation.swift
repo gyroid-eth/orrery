@@ -165,7 +165,7 @@ final class StickerDictation {
         }
     }
     private func record(_ socket:VoicePipe) {
-        guard !done, pipe === socket, StickerMask.shared.allowsVoice else { cancel(); return }
+        guard !done, pipe === socket else { cancel(); return }
         let engine = AVAudioEngine()
         let node = engine.inputNode
         let format = node.outputFormat(forBus:0)

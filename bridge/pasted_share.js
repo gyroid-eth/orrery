@@ -9,8 +9,8 @@ window.OrreryPasteShare=(()=>{
   let live=null,applying=false;
   const parked=new Map();
   function context(){
-    if(!window.pinDeck||!window.OrreryInk||document.hidden||window.OrreryDemoBootstrap||
-       window.OrreryDemo?.on||activeRemoteTab()||!pinDeck.owner())return;
+    if(!window.pinDeck||!window.OrreryInk||document.hidden||
+       activeRemoteTab()||!pinDeck.owner())return;
     const session=activeSession(),row=currentAgentNamed(session);
     const instance=row?.mail_instance_id?.replaceAll('-','').toLowerCase(),agent=row?.mail_agent_id;
     if(!row?.running||row.history_binding!=='bound'||!canAddDocumentNotes(session)||
@@ -403,6 +403,5 @@ window.OrreryPasteShare=(()=>{
   addEventListener('oc:pin-ready',refresh);
   addEventListener('pagehide',stop);
   addEventListener('pageshow',refresh);
-  new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['data-demo']});
   return {added,restored,edited,refresh,reason,id,has,owns,claim,removal};
 })();

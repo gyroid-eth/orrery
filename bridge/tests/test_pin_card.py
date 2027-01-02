@@ -346,6 +346,68 @@ def draw(staged):
     wait("document.querySelector('.conversation-pdf-region-editor:not([hidden]) textarea')===document.activeElement")
 
 
+
+def compare_demo(js, selector):
+    js("""localStorage.removeItem('orrery.demo-mask-locations.v1');
+        window.inspectDemo=(selector,on)=>{
+          OrreryDemo.refresh({on,identity:{users:['viewer'],hosts:[]},words:['Orchid']});
+          const root=document.querySelector(selector);
+          const nodes=[root,...root.querySelectorAll(
+            'img,svg image,.face,.initials,button,input,textarea,select,[role=button],[aria-label],a')];
+          const text=[], walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+          for(let n; (n=walker.nextNode());){
+            if(!n.parentElement.closest('.demo-field-mask') && n.parentElement.checkVisibility() && n.data.trim())
+              text.push(n.data);
+          }
+          return [text.join(' '),nodes.map(e=>[
+            e.localName,e.title||'',e.getAttribute('aria-label'),e.getAttribute('src'),
+            e.matches('input,textarea') ? (e.__demoOverlay?.textContent.trim() ?? e.value) : null,
+            e.checkVisibility({opacityProperty:true,visibilityProperty:true}),
+            e.matches(':disabled,[aria-disabled=true]'),!!e.closest('[inert]'),getComputedStyle(e).pointerEvents
+          ])];
+        }""")
+
+    def inspect(on):
+        return json.dumps(js(f"inspectDemo({json.dumps(selector)},{json.dumps(on)})"))
+
+    before = inspect(False)
+    assert 'Orchid' in before
+    assert inspect(True) == before.replace('Orchid', '******')
+    assert inspect(False) == before
+
+
+@pytest.mark.parametrize('cockpit', ['reply-demo'], indirect=True)
+def test_demo_keeps_pin_and_picture_controls(staged):
+    js, wait, client = staged
+    draw(staged)
+    client.call('Input.insertText', text='Review Orchid labels')
+    wait("document.querySelector('.pin-card .pin-number')!==null")
+    js.press('.conversation-preview-close')
+    wait("document.querySelector('.pin-card img')?.naturalWidth>0")
+    compare_demo(js, '.pin-card')
+    js("""promptFiles.add([new File([Uint8Array.from(atob(%s),c=>c.charCodeAt(0))],
+          'Orchid.png',{type:'image/png'})])""" % json.dumps(_img_payload(160, 100)['data']))
+    wait("document.querySelector('#promptFiles img')?.naturalWidth>0")
+    compare_demo(js, '#promptFiles')
+
+
+@pytest.mark.parametrize('cockpit', ['reply-demo'], indirect=True)
+def test_demo_keeps_sticker_and_sent_images(cockpit):
+    from test_conversation_inline_images import prepare
+    from test_sent_note_cards import pasted_wire
+    from test_sticker_reply_row import _event
+
+    wire, count = pasted_wire('both')
+    refs = [dict(id=str(i)*32, label='Upload.png', kind='image', input_image=True,
+                 input_image_slot=i+1) for i in range(count)]
+    events = [_event('sticker', '[Sticker] Review Orchid?\n\nYes, proceed'),
+              _event('notes', wire.replace('Check here', 'Check Orchid'), input_images=True,
+                     input_image_marker='none', input_image_count=count, references=refs)]
+    js, wait, _ = prepare(cockpit, events)
+    wait("document.querySelector('.sent-crop img')?.naturalWidth>0 && !!document.querySelector('.conversation-sticker-toggle')")
+    compare_demo(js, '.conversation-panel')
+
+
 def test_fix_3_working(staged):
     js,wait,client = staged
     draw(staged)
@@ -379,14 +441,14 @@ def test_fix_5_blank_pin(staged):
     assert 'Note 2:' in js("packets.find(p=>p.type==='submit-prompt').data")
 
 
-def test_fix_6_demo(staged):
+def test_demo_keeps_pin_thumbnail(staged):
     js,wait,client = staged
     draw(staged)
     client.call('Input.insertText',text='Check')
     js("""document.querySelector('.conversation-preview-close').click();
       document.querySelector('.pin-head button:last-child').click();document.documentElement.dataset.demo='on'""")
     assert js("""(()=>{const img=document.querySelector('.pin-hint img');
-      return img&&(getComputedStyle(img).visibility==='hidden'||getComputedStyle(img).filter!=='none')})()""")
+      return img&&img.checkVisibility({opacityProperty:true,visibilityProperty:true})})()""")
 
 
 def test_fix_7_batch(staged):

@@ -277,7 +277,6 @@ SOFTWARE.
         fold.setAttribute('aria-controls',code.id);fold.setAttribute('aria-expanded','false');
         const paintOutput=expanded=>{
           code.textContent=(tool?'Output\n':'')+(expanded?lines:lines.slice(0,limit)).join('\n');
-          root.OrreryDemo?.maskContent?.(code);
         };
         record.diff.append(code);
         paintOutput(false);
@@ -288,7 +287,6 @@ SOFTWARE.
       }else if(!payload.truncated)record.diff.append(make('div','conversation-step-diff-note',
         payload.output===null||payload.output_recorded===false?'Output not recorded':'No output'));
       if(payload.truncated)record.diff.append(make('div','conversation-step-diff-note','Too long to show here'));
-      root.OrreryDemo?.maskContent?.(command);
     }
     function toggleDetail(record){
       mutate(()=>{

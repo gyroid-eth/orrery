@@ -39,7 +39,7 @@ WHEEL_KEYS=('wheelup','wheeldown')
 WHEEL_STEPS=3
 KEY_BURST_LIMIT=60
 KEY_BURST_SECONDS=5
-KEY_ERRORS=frozenset({'input_key_invalid','input_key_rate_limited','input_busy','input_disabled',
+KEY_ERRORS=frozenset({'input_key_invalid','input_key_rate_limited','input_command_mismatch','input_busy','input_disabled',
     'input_choice_unavailable','input_target_changed','input_epoch_changed'})
 MAX_JSON_BYTES=16384
 MAX_CAPTURE_BYTES=65536
@@ -249,6 +249,30 @@ async def _deadline(deadline):
     finally: timer.cancel()
 
 
+async def _unsafe_enter(bridge,pane_id):
+    import pane_submission as submission
+    screen,revision=await bridge._approval_command_locked(
+        submission.screen_command(pane_id),limit=262144,observe_pane=pane_id)
+    plain=[submission.SGR.sub('',line) for line in screen]
+    sensitive=submission.SENSITIVE_SLASH_COMMANDS
+    if not any((option:=re.match(r'^(?:\s*[›❯>»║]\s+|\s{2,})(/\w+)(?=\s|$)',line))
+               and option[1].casefold() in sensitive for line in plain):
+        return False
+    meta=await bridge._approval_command_locked(submission.metadata_command(pane_id))
+    if len(meta)!=1:
+        return True
+    view=submission.frame(meta[0],screen,pane_id)
+    if view and view.selected_command:
+        return (view.selected_command.casefold() in sensitive
+                and (revision!=bridge._approval_generation(pane_id)
+                     or not view.draft or view.draft.strip()!=view.selected_command))
+    # An unstyled or clipped menu may not have a provable selection.
+    cursor=int(meta[0].split('\t')[4])
+    match=re.match(r'^\s*[›❯>»]\s*(/\w*)(?=\s|$)',plain[cursor]) if 0<=cursor<len(plain) else None
+    return bool(match and any(cmd.startswith(match[1].casefold()) and cmd!=match[1].casefold()
+                              for cmd in sensitive))
+
+
 async def confirmed_key(bridge,pane_id,key,*,admission,valid,claim,deadline=None):
     """Send a named key or one literal character after pane admission."""
     from control_server import make_tmux_command
@@ -269,6 +293,8 @@ async def confirmed_key(bridge,pane_id,key,*,admission,valid,claim,deadline=None
             async with bridge._write_lock:
                 if not valid() or bridge.master_fd is None or bridge._closed:return 'refused'
                 async with _held_admission(admission,deadline) as proof:
+                    if key=='enter' and await _unsafe_enter(bridge,pane_id):
+                        return 'command-mismatch'
                     if (not valid() or time.monotonic()>=deadline or bridge._closed
                             or bridge.master_fd is None or bridge._incarnation!=incarnation
                             or proof['session']!=bridge.config.session
@@ -754,6 +780,7 @@ class InputCoordinator:
                     valid=valid,claim=claim,
                     deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
             finally:self.busy.discard(busy)
+            if outcome=='command-mismatch':raise InputRefused('input_command_mismatch')
             return self._reply(target=target,state=outcome,key=key)
         if operation in {'interrupt', 'queue'}:
             row=await self._choice(payload['choice'],scope)

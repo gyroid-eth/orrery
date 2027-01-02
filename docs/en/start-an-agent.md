@@ -8,6 +8,10 @@
 
 Choose a scientist’s portrait to set the name. You can change the adjective. For OpenCode Go, DeepSeek, and local models, choose dsh or Hermes under **Harness** after [setting up the connection](native-setup.md). With two or more computers connected, you can also choose the machine to launch on (**This machine** by default). For models that require an effort, such as Antigravity, New agent opens with Telemetry's default effort selected. To open the Telemetry launch form, use its own **NEW AGENT** control in the Telemetry dashboard.
 
+## Choose a folder or worktree
+
+On supported destinations, picking a Git repository in **Folder** lets you inspect **Worktrees**. Review existing checkouts and owners to choose **Join** or **Use worktree**, or pick a **Base branch** and choose **Create worktree** for a new checkout. Choose **Use this folder** to launch in a regular folder, or **Use this directory** to launch directly in the repository folder from the worktree picker. Mobile **New agent** offers the same **New worktree** / **Join** choices alongside direct folder selection (including creating managed worktrees on machines that restrict launch folders).
+
 ## Allow an agent to work without approval prompts
 
 Turn on **Full access** to let the agent act without asking for approval at each step. This applies only when you launch a standalone agent yourself from **New agent**. It starts off every time and applies to that launch only. Child agents and model switches (**Switch**) do not inherit it. Reopening the same verified conversation can retain it.

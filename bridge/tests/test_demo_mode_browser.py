@@ -335,6 +335,19 @@ def test_a_dom_copy_restores_each_node_at_its_own_place():
                           "/Users/****/x /Users/anne/x and /Users/anne/a"]
 
 
+def test_loading_animation_tracks_masked_model_name():
+    with browser() as (go, js):
+        open_demo(go, js, "demo=1&mask=Orchid")
+        js("""window.band=document.body.appendChild(document.createElement('span'));
+            band.className='working-band';
+            band.innerHTML='<span data-text="Loading Orchid"></span>'""")
+        assert wait(js, "band.firstChild.dataset.text==='Loading ******'")
+        js("band.firstChild.dataset.text='Loading Orchid 2'")
+        assert wait(js, "band.firstChild.dataset.text==='Loading ****** 2'")
+        js("OrreryDemo.refresh({on:false})")
+        assert js("band.firstChild.dataset.text") == "Loading Orchid 2"
+
+
 def test_fields_show_the_mask_and_keep_the_real_value():
     """P2-2: a restored draft holding a home path and the host name."""
     with browser() as (go, js):
@@ -356,28 +369,32 @@ def test_fields_show_the_mask_and_keep_the_real_value():
         assert plain[0] == 0 and plain[1] not in ("rgba(0, 0, 0, 0)", "transparent")
 
 
-def test_demo_phone_setup_masks_even_unlisted_names_while_typing():
-    from test_phone_settings_view import FIRST, state
+def test_demo_phone_setup_masks_suggestions_but_submits_originals():
+    from test_phone_settings_view import FIRST, OWNER, ORIGIN, DNS, state
 
     with browser() as (go, js):
         open_demo(go, js)
         js("""window.phoneState=""" + json.dumps(state(settings=FIRST)) + """;
           const originalFetch=window.fetch;
-          window.fetch=(url,opts)=>url==='/telemetry/mobile'
-            ?Promise.resolve(Response.json(phoneState)):originalFetch(url,opts);
+          window.fetch=(url,opts)=>{
+            if(url!=='/telemetry/mobile')return originalFetch(url,opts);
+            if(opts.method==='PUT')window.savedPhone=JSON.parse(opts.body);
+            return Promise.resolve(Response.json(phoneState));
+          };
           settingsPopover.showPopover();
           [...document.querySelectorAll('.settings-rail-item')].find(b=>b.textContent.trim()==='Phone').click()""")
         assert wait(js, "!!document.getElementById('phoneAccess')")
         js("document.getElementById('phoneAccess').click()")
-        for field, text in [('phoneOwner', 'other@example.test'), ('phoneAddress', 'https://other.example.ts.net:9443')]:
-            assert js(f"document.getElementById('{field}').value") == ""
-            js(f"document.getElementById('{field}').focus()")
-            js.client.call("Input.insertText", text=text)
-            assert js("[document.activeElement.type,document.activeElement.value]") == ["text", text]
-            assert js("getComputedStyle(document.activeElement).webkitTextSecurity") == "disc"
-            js("document.activeElement.select()")
-            assert not js("!!document.activeElement.__demoOverlay")
-            assert "other" not in js("document.getElementById('phoneSettings').innerText")
+        for field, text in [('phoneOwner', OWNER), ('phoneAddress', ORIGIN)]:
+            element = f"document.getElementById('{field}')"
+            assert wait(js, f"!!{element}?.__demoOverlay")
+            assert js(f"{element}.value") == text
+            assert js(f"{element}.__demoOverlay.textContent.trim()") == '*' * len(text)
+        visible = js("document.getElementById('phoneSettings').innerText")
+        assert OWNER not in visible and DNS not in visible
+        js("[...document.querySelectorAll('#phoneSettings button')].find(b=>b.textContent==='Confirm and turn on').click()")
+        assert wait(js, "!!window.savedPhone")
+        assert js("savedPhone") == dict(access=True, owner_login=OWNER, public_origin=ORIGIN)
 
 
 def test_the_telemetry_frame_is_never_shown_before_it_is_masked():
@@ -476,6 +493,48 @@ def test_text_put_away_during_a_change_comes_back_with_the_current_words(change,
           document.body.append(d);
           return [first,...await seen];})()""" % change)
         assert shown == ["**** and Maple"] + [expected] * 3
+
+
+def test_directory_wraps_after_slashes_and_masks_across_breaks():
+    with browser() as (go, js):
+        open_demo(go, js, "demo=1&mask=field-notes%2F2026")
+        result = js("""(async()=>{
+          const card=document.createElement('div');
+          card.innerHTML=agentDetailHTML(agentDetailModel({name:'FixtureAgent',
+            cwd:'/home/fixture/Documents/field-notes/2026/summer'},'/home/fixture',[],54));
+          document.body.append(card);
+          await new Promise(requestAnimationFrame);
+          const path=card.querySelector('.agent-detail-directory');
+          const masked=path.textContent;
+          localStorage.setItem('orrery.demo-mask-locations.v1','1');
+          OrreryDemo.refresh({on:true,identity:{users:['fixture'],hosts:[]},words:[]});
+          const strict=path.textContent;
+          OrreryDemo.refresh({on:false});
+          document.body.append(path);
+          path.style.cssText='position:fixed;top:0;left:0;font:14px monospace';
+          const before=path.cloneNode(false);
+          before.innerHTML='~/<wbr>Documents/<wbr>field-notes/<wbr>2026/<wbr>summer';
+          document.body.append(before);
+          function breaks(el){
+            const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+            const range=document.createRange(),lines=[];
+            for(let n;n=walker.nextNode();){
+              for(let i=0;i<n.length;i++){
+                range.setStart(n,i);range.setEnd(n,i+1);
+                lines.push(range.getBoundingClientRect().top);
+              }
+            }
+            return lines.join();
+          }
+          const differences=[];
+          for(let width=12;width<28;width++){
+            path.style.width=before.style.width=width+'ch';
+            if(breaks(path)!==breaks(before))differences.push(width);
+          }
+          return [masked,strict,path.innerHTML,differences];
+        })()""")
+        assert result == ["~/Documents/****************/summer", "[path]",
+                          "~/<wbr>Documents/<wbr>field-notes/<wbr>2026/<wbr>summer", []]
 
 
 def test_words_in_the_url_count_for_that_page_and_its_pane_windows():
@@ -613,13 +672,14 @@ def test_strict_terminal_masks_wrapped_and_coloured_locations_but_copies_and_ope
 def test_demo_spawn_dir_picker_shows_real_names_with_identity_mask_when_locations_unmasked():
     with browser() as (go, js):
         open_demo(go, js)
-        actual = js("""(()=>{
+        actual = js("""(async()=>{
           spawnDirHome='/Users/mira';spawnDirPath='/Users/mira/mira-studio/projects';
           renderSpawnDirCrumbs(spawnDirPath);
           renderSpawnDirResults([
             {path:spawnDirPath,label:'projects'},
             {path:'/Users/mira/mira-studio/notes',label:'mira-studio'},
           ]);
+          await new Promise(requestAnimationFrame);
           return {
             on:OrreryDemo.on,locations:OrreryDemo.storedLocations(),
             crumbs:[...dirCrumbs.querySelectorAll('.crumb')].map(b=>[b.textContent,b.title]),
@@ -639,16 +699,17 @@ def test_demo_spawn_dir_picker_shows_real_names_with_identity_mask_when_location
         ]
 
 
-def test_demo_spawn_dir_picker_uses_folder_numbers_when_locations_masked():
+def test_demo_spawn_dir_picker_uses_shared_path_mask_when_locations_masked():
     with browser() as (go, js):
         open_strict_demo(go, js)
-        actual = js("""(()=>{
+        actual = js("""(async()=>{
           spawnDirHome='/Users/mira';spawnDirPath='/Users/mira/mira-studio/projects';
           renderSpawnDirCrumbs(spawnDirPath);
           renderSpawnDirResults([
             {path:spawnDirPath,label:'projects'},
             {path:'/Users/mira/mira-studio/notes',label:'mira-studio'},
           ]);
+          await new Promise(requestAnimationFrame);
           return {
             on:OrreryDemo.on,locations:OrreryDemo.storedLocations(),
             crumbs:[...dirCrumbs.querySelectorAll('.crumb')].map(b=>[b.textContent,b.title]),
@@ -658,11 +719,11 @@ def test_demo_spawn_dir_picker_uses_folder_numbers_when_locations_masked():
         assert actual["on"] is True and actual["locations"] is True
         assert actual["crumbs"] == [
             ["/", "/"],
-            ["~", "~"],
-            ["Folder 1", "Folder 1"],
-            ["Folder 2", "Folder 2"],
+            ["~", "[path]"],
+            ["[path]", "[path]"],
+            ["[path]", "[path]"],
         ]
         assert actual["results"] == [
-            ["Folder 1", "Folder 1"],
-            ["Folder 2", "Folder 2"],
+            ["[path]", "[path]"],
+            ["[path]", "[path]"],
         ]

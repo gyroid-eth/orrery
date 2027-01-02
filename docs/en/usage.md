@@ -116,7 +116,7 @@ How to read a tile (from the top):
 
 The order is: pinned agents → waiting for approval / an answer → working → idle → most recently active → name. Clicking a tile attaches the tmux session with the same name as the agent if needed and focuses it (`Tab` to focus and `Enter` / `Space` do the same).
 
-The search box filters by name, description (task or pane title), and role (or the cwd difference when there is none). The model and provider are not searched. While filtering, the count is shown as `N/M`, and when nothing matches, a `searched: task, role, cwd · Clear` bar appears.
+The search box (toggled with the magnifying glass; the left toolbar controls align with the portrait/pin columns, **New agent** is a circular `+` button, and peer machine tags align with pins) filters by name, description (task or pane title), and role (or the cwd difference when there is none). The model and provider are not searched. While filtering, the count is shown as `N/M`, and when nothing matches, a `searched: task, role, cwd · Clear` bar appears.
 
 Rows in warmup, finished, gone, and retired states are not shown in the left roster. Agents from the Codex App Bridge appear in telemetry but have no tmux pane, so the terminal jump becomes an offline hint.
 
@@ -295,7 +295,7 @@ Recorded ORRERY Mail notifications and send requests appear as cards with direct
 
 When history is unavailable, the panel shows a reason and next step. Shortly after launch or before the first message, wait and retry; for an old conversation or an unverified binding, open a newly launched child. If Codex recording was not observed, enable the ORRERY plugin, review its hooks in `/hooks`, and start a new process. For disabled recording or a write failure, check the provider's recording settings or storage permissions. The panel also identifies older dashboards, unsupported formats, and missing dsh dependencies.
 
-Legacy mode reads Codex and bound Claude Code, dsh, Hermes, and Antigravity records. Claude, Codex, and dsh offer older pages. dsh shows a recorded append timeline; Hermes shows a recent snapshot of the active bound segment (up to 200 events), excluding segments before compaction. If updates pause at the retention limit, scrolling back to the bottom reloads the newest messages and resumes following. **↓ (Latest)** also resumes them. Alternate-screen frames no longer retained by the terminal cannot be restored. See [operation and limits](../../bridge/README.md).
+Legacy mode reads Codex and bound Claude Code, dsh, Hermes, and Antigravity records. When Antigravity writes an untruncated `transcript_full.jsonl` beside `transcript.jsonl`, Reader reads the full file, and separates agent-authored Mail-like blocks into a collapsible **`Looks like a received message · written by the agent`** row. Claude, Codex, and dsh offer older pages. dsh shows a recorded append timeline; Hermes shows a recent snapshot of the active bound segment (up to 200 events), excluding segments before compaction. If updates pause at the retention limit, scrolling back to the bottom reloads the newest messages and resumes following. **↓ (Latest)** also resumes them. Alternate-screen frames no longer retained by the terminal cannot be restored. See [operation and limits](../../bridge/README.md).
 
 ### Approvals in Reader
 
@@ -305,13 +305,13 @@ Support by harness:
 
 | Harness | Answer with Reader buttons | Open the terminal to answer |
 | --- | --- | --- |
-| Claude Code | The four-choice Read outside the working directories | Screens that cannot be read in full, or other forms |
-| Codex | The four-choice MCP tool prompt, the three-choice command outside the sandbox | Same as above |
-| Hermes | Command approval (allow once or deny), only when the full request is readable | Approvals that cannot be read in full |
-| dsh | — | Command approval |
-| Antigravity | MCP tool approval (**Yes, allow tool call** or **No, deny tool call**) | Command approval, and the MCP choices that keep the answer for the conversation or in `settings.json` |
+| Claude Code | The four-choice Read outside the working directories, and Bash approvals (including lowercase `esc to cancel` and caution notes, which appear separately under `Reason`) | Screens that cannot be read in full, or other forms |
+| Codex | The four-choice MCP tool prompt and the three-choice command outside the sandbox (including shell-wrapped launches). Dismiss `Approaching rate limits` with **`Close`** | Same as above |
+| Hermes | Command approval (allow once or deny, including shell-wrapped launches and sparse choice numbers on mobile), only when the full request is readable | Approvals that cannot be read in full |
+| dsh | Known two-choice command approvals (allow once or deny) in both desktop Reader and mobile | Screens that cannot be read in full, or other forms |
+| Antigravity | MCP tool approval (**Yes, allow tool call** or **No, deny tool call**, including Python-launched processes and sparse choice numbers on mobile), shell command approval (allow once or cancel) when the full command is visible, consecutive questions (including `⚑ 1 needs you`), and **`Close`** on the usage-limit menu | Prompts with too many options for the terminal, returning to an earlier question after typing, and MCP choices saved for the conversation or in `settings.json` |
 
-Incomplete or other menus offer `Open terminal to review` for the same pane. If the screen changes before sending, no keys are sent and the band asks you to review again.
+Incomplete or other menus offer `Open terminal to review` for the same pane. Holding or clicking an approval button remains effective when the same confirmation refreshes mid-press (if the content changes, review the updated request first). If the screen changes before sending, no keys are sent and the band asks you to review again.
 
 `Response sent` means the keys were delivered, not that the requested operation succeeded. The response cannot be repeated while the prompt remains. An `Outcome unknown` is never retried automatically; check Terminal.
 
@@ -326,6 +326,7 @@ You can raise or lower a running local agent’s reasoning effort mid-session wi
   - **Codex**: Sends `/model --reasoning=<level>` to the terminal.
   - **`dsh`** (models with declared levels launched with live effort support): Writes the updated state file and shows `pending` until the next request confirms the applied value.
   - **`Hermes`** (models with selectable effort): Sends `/reasoning <level>` to the terminal so it applies from the next request (Hermes does not report its current value, so the slider starts at the default).
+- **Codex `Fast` toggle**: For supported running Codex models, a **`Fast`** button (`Fast ?` when unknown) appears beside the **Effort** slider on the detail card and phone. It can be toggled while running and applies from the next reply for that conversation only.
 - **When it cannot be changed**: Cards distinguish models with no selectable effort (`This model has no selectable effort.`), models whose capability is not reported, and launch-only harnesses or older launches (**`This harness uses its launch effort only.`**); in those cases the slider stays disabled on the launch effort.
 
 ## Switch models and providers mid-conversation
@@ -563,7 +564,8 @@ Input fields:
 
 - Identity: Auto, or Scientist + Adjective
 - Model, Harness, and Helper model / reasoning effort when shown
-- Working directory
+- Working directory (on supported destinations, picking a Git repository shows **Worktrees** to choose **Join**, **Use worktree**, or **Create worktree**)
+- **Full access** (one-launch toggle for standalone agents; starts off every time)
 - Machine to launch on, with two or more computers connected
 - Computer use and Browser when available
 - Task (required, up to 4000 characters)
@@ -665,6 +667,8 @@ Full-screen **Lineage** is the family tree.
 Full-screen **Focus** and **Planetarium** show the Mini graph itself, larger.
 
 Clicking a node in full screen moves to that agent's terminal and closes the full screen. An agent on another computer opens in REMOTE. `Esc` or a click outside also closes it.
+
+Directly below Mini Graph sit compact icon-and-label **`Mail`** and **`Worktrees`** tabs (only **`Mail`** displays an unread count). Switch to **`Worktrees`** while keeping a conversation open; the list pauses while hidden. In Telemetry's desktop **Worktrees** view, the date-grouped branch graph starts right below the repo picker (**`All repos`**; hide/restore via **`Hidden`**) and search bar, showing uncommitted edits as hollow yellow rings with dashed lines and details ordered by origin, task, active agents, and **`Git details`**.
 
 ## ORRERY Mail
 

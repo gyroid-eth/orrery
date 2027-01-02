@@ -7,7 +7,7 @@
 3. **Reader and terminal**　[Follow the work and open referenced files](read-a-file.md) · [Approve an action in Reader](usage.md#approvals-in-reader)
 4. **Composer**　[Send a task](start-an-agent.md) · [Choose recipients and attach files](usage.md#prompt-composer)
 5. **Mini Graph**　[Inspect an agent or watch it restart](inspect-mini-graph.md) · [Watch a message arrive](read-mail.md)
-6. **ORRERY Mail**　[Read incoming mail](read-mail.md) · [Change views and filters](usage.md#orrery-mail)
+6. **ORRERY Mail / Worktrees**　Compact icon-and-label tabs directly beneath Mini Graph (only **Mail** shows an unread count). [Read incoming mail](read-mail.md) · [Change views and filters](usage.md#orrery-mail) · [View Worktrees](usage.md#mini-orrery)
 7. **Working and waiting**　[Check agent activity](manage-agents.md)
 8. **Planetarium** (choose **Planetarium** under **Mini graph view** in **...**, then **Full screen** to enlarge it)　Survey team status, parent–child links, and Mail lines
 9. **Settings**　[Adjust appearance and text size](adjust-cockpit.md) · [Open Your first flight and Help map](first-flight.md)

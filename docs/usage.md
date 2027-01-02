@@ -116,7 +116,7 @@ tile の読み方（上から）:
 
 並び順は、pin した agent → 承認・質問待ち → 作業中 → 待機 → 最後に動いた順 → 名前 です。tile をクリックすると、agent と同名の tmux session を必要に応じて attach して focus します（`Tab` で focus して `Enter` / `Space` でも同じ）。
 
-検索欄は、名前・説明文（task か pane title）・role（無ければ cwd の差分）を対象に絞り込みます。model や provider は対象外です。絞り込み中は件数が `N/M` で出て、1 件も合わないときは `searched: task, role, cwd · Clear` の帯が出ます。
+検索欄（虫めがねボタンで開閉。左一覧上部の操作ボタンは肖像・ピン列に揃い、**New agent** は丸い `+` ボタン、別マシンのタグとピンの右端も揃います）は、名前・説明文（task か pane title）・role（無ければ cwd の差分）を対象に絞り込みます。model や provider は対象外です。絞り込み中は件数が `N/M` で出て、1 件も合わないときは `searched: task, role, cwd · Clear` の帯が出ます。
 
 warmup、finished、gone、retired の row は左 roster に表示しません。Codex App Bridge 由来の agent は telemetry には現れますが tmux pane を持たないため、terminal jump は offline hint になります。
 
@@ -297,7 +297,7 @@ Claude の `!` の記録は **SHELL** と表示し、続くコマンドと出力
 
 表示できない場合は、パネルに理由と次の操作が表示されます。起動直後や最初の発言前なら少し待って再試行し、古い会話や紐付けを確認できない場合は新しい子を開いてください。Codex の記録が観測されない場合は ORRERY plugin を有効にして `/hooks` で確認し、新しく起動します。記録が無効・書き込み不可の場合は provider の記録設定や保存先を確認します。古い dashboard、未対応の形式、dsh の依存関係不足なども画面に案内されます。
 
-legacy では Codex と、紐付けを確認した Claude Code・dsh・Hermes・Antigravity を読めます。Claude・Codex・dsh は過去ページを読めます。dsh は記録された append の時系列、Hermes は現在の bound segment の直近 snapshot（最大200件）で、圧縮前の segment は含みません。保持上限で更新が止まったときは、一番下までスクロールすると最新を読み直して追随を再開します。**↓（最新へ）** でも再開できます。端末から消えた代替画面の描画は復元できません。[操作と上限の詳細](../bridge/README.md)
+legacy では Codex と、紐付けを確認した Claude Code・dsh・Hermes・Antigravity を読めます。Antigravity で切り詰めのない `transcript_full.jsonl` が隣にあるときはそちらを読み、返事の後ろに自分で書いた Mail 形式の文は **`Looks like a received message · written by the agent`** として分けて折りたたみます。Claude・Codex・dsh は過去ページを読めます。dsh は記録された append の時系列、Hermes は現在の bound segment の直近 snapshot（最大200件）で、圧縮前の segment は含みません。保持上限で更新が止まったときは、一番下までスクロールすると最新を読み直して追随を再開します。**↓（最新へ）** でも再開できます。端末から消えた代替画面の描画は復元できません。[操作と上限の詳細](../bridge/README.md)
 
 ### Reader で承認する
 
@@ -307,13 +307,13 @@ harness ごとの対応は次のとおりです。
 
 | harness | Reader のボタンで答える | 端末を開いて答える |
 | --- | --- | --- |
-| Claude Code | 作業外 Read の4択 | 全文を読めない画面や、ほかの形の画面 |
-| Codex | MCP tool の4択、sandbox 外のコマンドの3択 | 同上 |
-| Hermes | 実行の承認（今回だけ許可・拒否）。全文を読めるときだけ | 全文を読めない承認 |
-| dsh | — | 実行の承認 |
-| Antigravity | MCP tool の承認（**Yes, allow tool call**・**No, deny tool call**） | 実行の承認。MCP の答えを会話の間ずっと、または `settings.json` に残す選択肢 |
+| Claude Code | 作業外 Read の4択、Bash の承認（小文字の `esc to cancel` や注意文付きの画面を含む。注意文はカードの `Reason` に分けて表示） | 全文を読めない画面や、ほかの形の画面 |
+| Codex | MCP tool の4択、sandbox 外のコマンドの3択（シェル経由の起動も含む）。`Approaching rate limits` 案内は **`Close`** で閉じられる | 同上 |
+| Hermes | 実行の承認（今回だけ許可・拒否。シェル経由の起動や番号が飛ぶ画面も含む）。全文を読めるときだけ | 全文を読めない承認 |
+| dsh | 既知の 2 択の操作確認（今回だけ許可・拒否）。PC の Reader とスマホの両方で回答可能 | 全文を読めない画面や、ほかの形の画面 |
+| Antigravity | MCP tool の承認（**Yes, allow tool call**・**No, deny tool call**。Python 経由の起動や番号が飛ぶ画面を含む）、全文が見えるシェルコマンドの承認（今回だけ許可・取り消し）、続けて出る質問（`⚑ 1 needs you` 表示を含む）、利用上限画面の **`Close`** | 選択肢が端末に入りきらない時、自分で書いた後に前の問いへ戻った時、MCP の答えを会話の間ずっと／`settings.json` に残す選択肢 |
 
-加えて、プロンプトのすぐ下に番号つきの選択肢（`1. …` `2. …`）が並び、選択中の行が1つ示されている画面は、harness を問わず同じ帯で選択肢をボタンとして出します。Claude の artifact 読み取りの2択もこの形です。全文を読めない画面や別の形では、`Open terminal to review` から同じ pane を開いて確認します。押す直前に画面が変わっていればキーを送らず、確認し直す帯に更新します。スマホのReaderでも同じ選択肢をボタンで答えます。
+加えて、プロンプトのすぐ下に番号つきの選択肢（`1. …` `2. …`）が並び、選択中の行が1つ示されている画面は、harness を問わず同じ帯で選択肢をボタンとして出します。Claude の artifact 読み取りの2択もこの形です。ボタンを押している間に同じ内容が再表示されてもクリックは維持されます（内容が変わった場合は確認し直してください）。全文を読めない画面や別の形では、`Open terminal to review` から同じ pane を開いて確認します。押す直前に画面が変わっていればキーを送らず、確認し直す帯に更新します。スマホのReaderでも同じ選択肢をボタンで答えます。
 
 `Response sent` はキーが届いたことを表し、処理の成功を保証しません。画面が解消するまでは再送できません。`Outcome unknown` が出た場合は自動再送せず、Terminal で確認してください。
 
@@ -328,6 +328,7 @@ harness ごとの対応は次のとおりです。
   - **Codex**: 端末へ `/model --reasoning=<level>` を送って切り替えます。
   - **`dsh`**（対応段を持つモデル・live effort 対応起動）: 状態ファイルへ書き込み、次の送信で使われるまでは `pending` 表示となり、送信時の適用が確認されると確定します。
   - **`Hermes`**（対応段を持つモデル）: 端末へ `/reasoning <level>` を送って次のリクエストから反映します（Hermes は現在値を報告しないため、スライダーは既定値から表示されます）。
+- **Codex の `Fast` 切替**: 対応モデルで実行中の Codex では、詳細カードとスマホの **Effort** スライダーの横に **`Fast`**（状態不明時は `Fast ?`）ボタンが出ます。作業中も押せて、Codex が受け付けると次の返事からその会話だけに適用されます。
 - **変更できない場合**: 選べる段が無いモデルでは `This model has no selectable effort.`、能力が未報告のモデルでは未報告の理由、途中変更に対応しない起動や harness では **`This harness uses its launch effort only.`** と表示され、スライダーは無効（起動時の effort のまま）になります。
 
 ## モデルやプロバイダーを途中で替える
@@ -567,7 +568,8 @@ GIF は cockpit の実画面と撮影用のデモカタログを使い、起動�
 
 - Auto または Scientist + Adjective の identity
 - Model、Harness、表示される場合は Helper model・reasoning effort
-- working directory
+- working directory（対応する起動先では Git リポジトリを選ぶと **Worktrees** を確認し、**Join** / **Use worktree** / **Create worktree** を選べます）
+- **Full access**（単独起動ごとに 1 回限りでオン。毎回オフから始まります）
 - 2 台以上をつないでいる場合は起動するコンピューター
 - 利用できる場合は Computer use と Browser
 - task（必須、最大4000文字）
@@ -669,6 +671,8 @@ Planetarium は、すべての agent を network 図で見る全画面です。�
 **Focus** と **Planetarium** の全画面は、Mini graph をそのまま大きく表示します。
 
 全画面の node をクリックすると、その agent の terminal へ移り、全画面を閉じます。別のコンピューターの agent は REMOTE で開きます。`Esc` または外側の click でも閉じます。
+
+Mini Graph の下には、アイコンと小さい文字の **`Mail`** タブと **`Worktrees`** タブがあります（新着の件数は **`Mail`** のみ表示）。会話を開いたまま **`Worktrees`** に切り替えられ、隠れている間は一覧の更新を休ませます。Telemetry 側の PC 版 **Worktrees** は、リポジトリ選択（**`All repos`** / 非表示は **`Hidden`**）と検索のすぐ下から日付ごとの枝の図を表示し、未コミットの変更は黄色い中抜きの丸と点線、詳細欄では分岐元・作業内容・担当エージェント・**`Git details`** を順に読めます。
 
 ## ORRERY Mail
 

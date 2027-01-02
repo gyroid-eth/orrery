@@ -1620,6 +1620,29 @@ class WindowSizeSnapshot:
 class SessionTmuxBridge(TmuxControlBridge):
     """The proven v1 bridge, scoped to one named v2 session."""
 
+    def codex_skill_prompt(self, text, cwd=None):
+        from codex_skill_catalog import SKILL_NAME
+        from pane_submission import SENSITIVE_SLASH_COMMANDS
+        token = text.split(None, 1)[0]
+        name = token[1:]
+        if (not token.startswith('/') or not SKILL_NAME.fullmatch(name)
+                or token.casefold() in SENSITIVE_SLASH_COMMANDS
+                or any(item['name'] == name.casefold() for item in _BUILTIN_SLASH['codex'])):
+            return text
+        root = os.environ.get('CODEX_HOME')
+        skills = Path(root).expanduser() / 'skills' if root else Path(SKILL_SOURCES['codex']['dir'])
+        roots = [skills, Path.home() / '.agents/skills']
+        if cwd and Path(cwd).is_absolute():
+            folder = Path(cwd)
+            roots.append(folder / '.agents/skills')
+            for parent in (folder, *folder.parents):
+                if (parent / '.git').exists():
+                    while folder != parent:
+                        folder = folder.parent
+                        roots.append(folder / '.agents/skills')
+                    break
+        return text.replace('/', '$', 1) if any((d / name / 'SKILL.md').is_file() for d in roots) else text
+
     async def broadcast(self, payload: dict[str, Any]) -> None:
         event = dict(payload)
         event.setdefault("session", self.config.session)
@@ -5293,7 +5316,7 @@ WORKTREE_READS = frozenset(("/api/worktrees/inventory", "/api/worktrees/revision
 async def proxy_local_git(request: web.Request, upstream: URL) -> web.Response:
     """Only opt in to a local Git check for a direct, same-origin request."""
     target = upstream.path
-    title = target == "/api/worktrees/title"
+    title = target in ("/api/worktrees/title", "/api/worktrees/translate")
     peers = target == "/api/worktrees/peers"
     card = target == "/api/unpushed-work"
     header = "X-Orrery-Unpushed-Work" if card else "X-Orrery-Worktrees"
@@ -5313,7 +5336,7 @@ async def proxy_local_git(request: web.Request, upstream: URL) -> web.Response:
         if request.raw_path != target:
             return web.json_response({"error": "invalid_request"}, status=400, headers=no_store)
         # Preserve the original JSON for Telemetry's duplicate-key and revision checks.
-        limit = 4096
+        limit = 65536 if target == "/api/worktrees/translate" else 4096
         if request.content_length is not None and request.content_length > limit:
             return web.json_response({"error": "payload_too_large"}, status=413, headers=no_store)
         body = bytearray()
@@ -5372,10 +5395,10 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
     upstream = URL(url)
     if upstream.path in WORKTREE_READS or upstream.path in {
             "/api/spawn-worktrees", "/api/unpushed-work", "/api/worktrees", "/api/worktrees/detail",
-            "/api/worktrees/history", "/api/worktrees/peers", "/api/worktrees/title"}:
+            "/api/worktrees/history", "/api/worktrees/peers", "/api/worktrees/title", "/api/worktrees/translate"}:
         return await proxy_local_git(request, upstream)
     # Export belongs exclusively to the authenticated peer relay.
-    if re.fullmatch(r"/+api/+worktrees/+(?:title|history|inventory|revision|(?:peers|export)(?:/+revision)?)/*", upstream.path):
+    if re.fullmatch(r"/+api/+worktrees/+(?:title|translate|history|inventory|revision|(?:peers|export)(?:/+revision)?)/*", upstream.path):
         return web.json_response({"error": "request_denied"}, status=403)
     if upstream.path == "/api/browser-prefs":
         return await proxy_browser_prefs(request)
@@ -9041,6 +9064,8 @@ async def revalidate_static(request: web.Request, handler):
     if "Cache-Control" not in response.headers:
         response.headers["Cache-Control"] = "no-cache"
     response.headers["X-Orrery-Boot"] = BACKEND_BOOT_ID
+    if request.path == "/telemetry/agents" and BACKEND_COMMIT:
+        response.headers["X-Orrery-Commit"] = BACKEND_COMMIT
     return response
 
 

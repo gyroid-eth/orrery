@@ -136,11 +136,11 @@ def test_drawing_changed_during_confirmation(cockpit):
     assert js("ops.at(-1).confirmed&&ops.at(-1).rev===item.rev&&pinDeck.reader.hasReference&&promptFiles.entries.length===1")
 
 
-def test_legacy_and_demo(cockpit):
+def test_legacy_and_hidden_tab(cockpit):
     js,wait,_=setup(cockpit)
-    js("""window.OrreryDemoBootstrap=true;OrreryPasteShare.refresh();window.legacy=true;pasteShot()""")
+    js("""Object.defineProperty(document,'hidden',{value:true,configurable:true});OrreryPasteShare.refresh();window.legacy=true;pasteShot()""")
     assert js("ops.at(-1).action==='leave'&&!ops.some(o=>o.action==='put')")
-    js("window.OrreryDemoBootstrap=false;OrreryPasteShare.refresh();pasteShot()")
+    js("delete document.hidden;OrreryPasteShare.refresh();pasteShot()")
     wait("document.querySelector('#promptFiles li:last-child .paste-status')?.textContent.includes('update required')")
     assert js("!ops.some(o=>o.action==='put')")
 
@@ -216,8 +216,8 @@ def test_loop(cockpit):
 
 def test_join_outage(cockpit):
     js,wait,_=setup(cockpit)
-    js("""window.OrreryDemoBootstrap=true;OrreryPasteShare.refresh();
-        window.OrreryDemoBootstrap=false;window.failJoin=true;OrreryPasteShare.refresh();pasteShot()""")
+    js("""Object.defineProperty(document,'hidden',{value:true,configurable:true});OrreryPasteShare.refresh();
+        delete document.hidden;window.failJoin=true;OrreryPasteShare.refresh();pasteShot()""")
     wait("!!document.querySelector('#promptFiles .paste-status')")
     js("document.querySelector('#promptFiles .prompt-file-remove').click()")
     assert js("!promptFiles.entries.length")
@@ -233,8 +233,8 @@ def test_lost_put_response_does_not_register_again(cockpit):
     js,wait,_=setup(cockpit)
     js("window.loseReply=true;pasteShot()")
     wait("document.querySelector('#promptFiles .paste-status')?.textContent.includes('Draft kept')")
-    js("""window.OrreryDemoBootstrap=true;OrreryPasteShare.refresh();
-          window.OrreryDemoBootstrap=false;window.loseReply=false;OrreryPasteShare.refresh()""")
+    js("""Object.defineProperty(document,'hidden',{value:true,configurable:true});OrreryPasteShare.refresh();
+          delete document.hidden;window.loseReply=false;OrreryPasteShare.refresh()""")
     wait("ops.filter(o=>o.action==='wait').length===2")
     js("void sendPrompt({fromSendButton:true})")
     wait("!promptBusy")

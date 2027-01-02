@@ -299,14 +299,13 @@ def test_a_harness_that_cannot_be_stopped_asks_for_the_answer(roster):
     assert js("exitOffers.size") == 0
 
 
-def test_demo_hides_the_name_and_keeps_the_words(roster):
+def test_exit_toast_includes_the_agent_and_retry_message(roster):
     js, wait, state = roster
-    js("OrreryDemo.mask=()=>'AGENT'")
     answer_exit(js, BOOKED)
     js("tiles.get('CopperFixture').click();rosterBulkExit.click();rosterBulkExit.click()")
     wait("exitBodies.length===1&&!rosterSelectMode")
     js("exitBooked('CopperFixture',beginAgentExit('CopperFixture'),{stop_now:'working'})")
-    assert js("toastEl.textContent") == f"AGENT · {AGAIN}"
+    assert js("toastEl.textContent") == f"CopperFixture · {AGAIN}"
 
 
 def test_another_computers_agent_is_asked_the_same_way(roster):

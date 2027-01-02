@@ -8,8 +8,6 @@
  * Contract:
  * - Off (or no visible snapshot): every machine group, remote row, and local
  *   collision badge is removed, leaving the live roster untouched.
- * - Demo mode (OrreryDemo.on): renders enabled peer groups while masking
- *   displayed names/roles/models via OrreryDemo.mask(...).
  * - Remote rows share the roster's copy, role editor, and pin controls.
  */
 (function(root){
@@ -245,18 +243,7 @@
     else if(style.parentNode && typeof style.parentNode.removeChild === 'function') style.parentNode.removeChild(style);
   }
 
-  function isDemoOn(){
-    return Boolean(root && root.OrreryDemo && root.OrreryDemo.on === true);
-  }
-
-  function maskText(value){
-    var raw = value == null ? '' : String(value);
-    if(!raw) return '';
-    if(isDemoOn() && typeof root.OrreryDemo.mask === 'function'){
-      try{ return String(root.OrreryDemo.mask(raw)); }catch(_){ return raw; }
-    }
-    return raw;
-  }
+  function displayText(value){return value == null ? '' : String(value);}
 
   function safeStorage(storage){
     if(storage) return storage;
@@ -1061,11 +1048,11 @@
   function remoteRowAria(agent){
     var presence = presenceInfo(agent.raw);
     var pieces = [
-      maskText(agent.name),
-      'Remote agent on ' + maskText(agent.machineName),
+      displayText(agent.name),
+      'Remote agent on ' + displayText(agent.machineName),
     ];
-    if(agent.role) pieces.push(maskText(agent.role));
-    if(agent.model) pieces.push(maskText(agent.model));
+    if(agent.role) pieces.push(displayText(agent.role));
+    if(agent.model) pieces.push(displayText(agent.model));
     pieces.push(presence.aria);
     if(agent.addressStatus === 'expired') pieces.push('Address expired');
     if(agent.directoryStale) pieces.push('Directory listing is stale');
@@ -1075,7 +1062,7 @@
 
   function copyNameButton(doc, agent){
     var name = agent.name + '@' + (agent.peerLabel || agent.machineSlug);
-    var label = 'Copy name ' + maskText(name);
+    var label = 'Copy name ' + displayText(name);
     var button = doc.createElement('button');
     setClass(button, 'name-copy oc-btn oc-btn--quiet oc-btn--s');
     button.type = 'button';
@@ -1093,7 +1080,7 @@
     var pinKey = agent.pinKey || pinKeyFor(agent);
     if(!pinKey) return false;
     var baseName = baseAgentName(agent.name);
-    var displayLabel = maskText(baseName) + '@' + maskText(agent.machineSlug || agent.machineName || '');
+    var displayLabel = displayText(baseName) + '@' + displayText(agent.machineSlug || agent.machineName || '');
     if(root && root.OC && root.OC.peer && typeof root.OC.peer.togglePinned === 'function'){
       return Boolean(root.OC.peer.togglePinned(pinKey, displayLabel));
     }
@@ -1113,7 +1100,7 @@
 
   function createPinnedMachineBadge(doc, agent, textOnly=false){
     var badge = el(doc, 'span', (textOnly ? 'peer-machine-tag' : 'peer-pinned-machine') + ' tone-' + (agent.machineTone || 'peer-a'));
-    var displayMachine = maskText(agent.machineName);
+    var displayMachine = displayText(agent.machineName);
     if(!textOnly) setAttr(badge, 'data-peer-pinned-machine', agent.machineName || '');
     setAttr(badge, 'title', displayMachine);
     setAttr(badge, 'aria-label', 'on ' + displayMachine);
@@ -1153,7 +1140,7 @@
     var activity = folded ? ['', 'active', 'input'][treeRow.activity || 0] : '';
     if(activity) setAttr(foldBtn, 'data-activity', activity);
     else if(typeof foldBtn.removeAttribute === 'function') foldBtn.removeAttribute('data-activity');
-    var displayName = maskText(baseAgentName(agent && agent.name));
+    var displayName = displayText(baseAgentName(agent && agent.name));
     var hint = activity === 'input' ? '. Hidden agents need input'
       : (treeRow.foldedWorking ? '. Hidden agents working'
         : (activity === 'active' ? '. Hidden agents active' : ''));
@@ -1183,13 +1170,13 @@
     var raw = agent.raw || {};
     var model = {
       name: displayName,
-      role: agent.role ? maskText(agent.role) : null,
+      role: agent.role ? displayText(agent.role) : null,
       model: displayModel || null,
       tokens: Number.isSafeInteger(raw.ctx_window) && raw.ctx_window > 0 ? raw.ctx_window
         : (Number.isSafeInteger(raw.ctx_window_tokens) && raw.ctx_window_tokens > 0 ? raw.ctx_window_tokens : null),
       used: typeof ctxPct === 'number' ? ctxPct : null,
-      directory: typeof raw.cwd === 'string' && raw.cwd.trim() ? maskText(raw.cwd.trim()) : null,
-      cwd: typeof raw.cwd === 'string' && raw.cwd.trim() ? maskText(raw.cwd.trim()) : null,
+      directory: typeof raw.cwd === 'string' && raw.cwd.trim() ? displayText(raw.cwd.trim()) : null,
+      cwd: typeof raw.cwd === 'string' && raw.cwd.trim() ? displayText(raw.cwd.trim()) : null,
       permissions: false,
       desktopNotify: false,
       machineOffline: agent.machineOffline === true,
@@ -1197,7 +1184,7 @@
       raw: raw,
     };
     var parent = String(agent.parentAgent || '').trim();
-    if(parent) model.parent = maskText(baseAgentName(parent));
+    if(parent) model.parent = displayText(baseAgentName(parent));
     return model;
   }
 
@@ -1217,7 +1204,7 @@
       role: String((raw.annot && raw.annot.role) || raw.role || '').trim(),
       machineOffline: opts.machineOffline === true || isMachineOffline(opts.machine),
       parentAgent: parentAgent,
-    }, null, maskText(displayName), displayModel ? maskText(displayModel) : '', ctxPct,
+    }, null, displayText(displayName), displayModel ? displayText(displayModel) : '', ctxPct,
       opts.hiddenChildren);
   }
 
@@ -1283,7 +1270,7 @@
     }
 
     var baseName = baseAgentName(agent.name);
-    var displayName = maskText(baseName);
+    var displayName = displayText(baseName);
 
     // Portrait medallion matching local agent cards
     var medal = el(doc, 'div', 'medal');
@@ -1442,7 +1429,7 @@
     body.appendChild(crow);
 
     if(agent.role){
-      var displayRole = maskText(agent.role);
+      var displayRole = displayText(agent.role);
       var roleEl = el(doc, 'span', 'roster-role', displayRole);
       setAttr(roleEl, 'title', displayRole);
       body.appendChild(roleEl);
@@ -1458,7 +1445,7 @@
     }
 
     var ctxPct = typeof agent.ctxUsed === 'number' ? agent.ctxUsed : contextPercentFor(agent.raw);
-    var displayModel = maskText(agent.model);
+    var displayModel = displayText(agent.model);
     var hasRuntime = Boolean(displayModel) || ctxPct !== null;
     if(hasRuntime || agent.program){
       var runtime = el(doc, 'span', 'roster-runtime');
@@ -1610,7 +1597,7 @@
       headerBtn.appendChild(glyphEl);
     }
 
-    var displayMachine = maskText(group.machineName);
+    var displayMachine = displayText(group.machineName);
     var nameEl = el(doc, 'span', 'peer-machine-name', displayMachine);
     setAttr(nameEl, 'title', displayMachine);
     headerBtn.appendChild(nameEl);
@@ -1748,7 +1735,7 @@
       group.machineId,
       group.machineSlug || '',
       group.machineName,
-      maskText(group.machineName),
+      displayText(group.machineName),
       group.machineColor || '',
       group.glyph,
       group.toneToken,
@@ -1866,20 +1853,20 @@
       agent.pinKey || '',
       agent.pinned ? '1' : '0',
       agent.name,
-      maskText(agent.name),
+      displayText(agent.name),
       agent.role,
-      maskText(agent.role),
+      displayText(agent.role),
       agent.program || '',
       agent.provider || '',
       agent.model || '',
-      maskText(agent.model),
+      displayText(agent.model),
       raw.model_id || '', raw.model_raw || '',
       agent.ctxUsed == null ? '' : String(agent.ctxUsed),
       agent.machineId,
       agent.machineSlug || '',
       agent.peerLabel || '',
       agent.machineName,
-      maskText(agent.machineName),
+      displayText(agent.machineName),
       agent.machineColor || '',
       agent.machineGlyph,
       agent.machineTone || '',
@@ -1901,7 +1888,7 @@
       group.machineId,
       group.machineSlug || '',
       group.machineName,
-      maskText(group.machineName),
+      displayText(group.machineName),
       group.machineColor || '',
       group.glyph,
       group.toneToken,
@@ -2058,7 +2045,7 @@
   function createLocalBadge(doc, machine, textOnly=false){
     var tone = resolveMachineTone(machine, 0);
     var badge = el(doc, 'span', (textOnly ? 'peer-machine-tag' : 'peer-local-badge') + ' tone-' + tone);
-    var displayMachine = maskText(machine.name);
+    var displayMachine = displayText(machine.name);
     var badgeGlyph = textOnly ? '' : machine.emoji || (String(machine.glyph_id || '').toLowerCase() === 'emoji' ? machine.glyph : '') || '';
     var badgeColor = safeCssColor(machine.color);
     var label = machine.name === 'This machine' ? 'This machine' : ('This machine: ' + displayMachine);
@@ -2108,8 +2095,7 @@
         if(existing.classList.contains('peer-machine-tag') === groupByTeam &&
            existing.getAttribute('data-peer-local-machine') === model.localMachine.name &&
            (existing.getAttribute('data-peer-local-glyph') || '') === wantGlyph &&
-           (existing.getAttribute('data-peer-local-color') || '') === wantColor &&
-           !isDemoOn()) continue;
+           (existing.getAttribute('data-peer-local-color') || '') === wantColor) continue;
         if(groupByTeam) existing.remove();
         else detachLocalBadge(existing);
       }

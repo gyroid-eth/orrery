@@ -120,6 +120,33 @@ def masked_rail(rail_page):
 
 
 @pytest.mark.parametrize('tour_browser', ['masked_rail'], indirect=True)
+def test_demo_mail_and_worktrees_keep_their_controls(tour_browser):
+    _, js = tour_browser
+    assert wait(js, "!railTabs.hidden && document.documentElement.dataset.demo==='on'")
+    js("""window.railState=(on,work)=>{
+          OrreryDemo.refresh({on,identity:{users:['viewer'],hosts:[]},words:['Orchid']});
+          const root=work?railJobs.firstChild.contentDocument.body:mail;
+          return JSON.stringify([root.innerText,[...root.querySelectorAll('button,img,.initials,[role=button]')]
+            .map(e=>[e.title,e.ariaLabel,e.checkVisibility({opacityProperty:true,visibilityProperty:true}),
+              !!e.disabled,getComputedStyle(e).pointerEvents])]);
+        };
+        document.dispatchEvent(new CustomEvent('oc:mail',
+          {detail:{messages:[{id:12,sender:'Fixture',subject:'Orchid report'}]}}))""")
+    for work in ('false', 'true'):
+        if work == 'true':
+            js("railWork.click()")
+            # The blank page before the real one is observed too.
+            assert wait(js, """(()=>{const doc=railJobs.firstChild?.contentDocument;
+                return !!doc?.__orreryDemoObserved&&doc.URL.includes('worktrees.html')&&doc.readyState==='complete'})()""")
+            js("""const job=railJobs.firstChild.contentDocument.createElement('button');
+                job.textContent='Orchid tree';railJobs.firstChild.contentDocument.body.append(job)""")
+        before = js(f"railState(false,{work})")
+        assert 'Orchid' in before
+        assert js(f"railState(true,{work})") == before.replace('Orchid', '******')
+        assert js(f"railState(false,{work})") == before
+
+
+@pytest.mark.parametrize('tour_browser', ['masked_rail'], indirect=True)
 def test_pause_masks_and_ignores_covered_frame(tour_browser):
     _, js = tour_browser
     assert wait(js, "!railTabs.hidden && document.documentElement.dataset.demo==='on'")

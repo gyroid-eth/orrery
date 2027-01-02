@@ -344,7 +344,7 @@ def test_document_still(cockpit,kind):
         assert abs(painted-top)<1, (painted,top)
     js("""window.OrreryDemo={...window.OrreryDemo,on:true,project:text=>({text,ranges:[]})};
         document.documentElement.dataset.demo='on'""")
-    assert js("getComputedStyle(document.querySelector('.ink-still img')).opacity==='0'")
+    assert js("getComputedStyle(document.querySelector('.ink-still img')).opacity==='1'")
     assert js("!!document.querySelector('.ink-paper:not([hidden]) .conversation-ink-layer.drawing')")
     x,y,w,h=js("""(()=>{let r=document.querySelector('.ink-still').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()""")
     _drag(client,x+w*.1,y+h*.26,x+w*.52,y+h*.26)
@@ -362,7 +362,7 @@ def test_document_still(cockpit,kind):
     js.press('.conversation-preview-close')
     wait("document.querySelector('.pin-file .pin-preview img')?.naturalWidth>0")
     assert js("document.querySelector('.pin-file .pin-text').placeholder")=='#1 Label the peak'
-    assert js("getComputedStyle(document.querySelector('.pin-file .pin-preview img')).visibility==='hidden'")
+    assert js("getComputedStyle(document.querySelector('.pin-file .pin-preview img')).visibility==='visible'")
     mini=js("document.querySelector('.pin-file .pin-preview img').src.split(',')[1]")
     assert (212,45,67) in Image.open(io.BytesIO(base64.b64decode(mini))).convert('RGB').getdata()
     wait('!promptSendBtn.disabled')
@@ -411,7 +411,7 @@ def test_demo_at_capture(cockpit, during):
         js("enableDemo()")
     take(js,wait)
     wait("!!document.querySelector('.ink-paper .conversation-ink-layer.drawing')")
-    assert js("getComputedStyle(document.querySelector('.ink-still img')).opacity") == ('0' if during else '1')
+    assert js("getComputedStyle(document.querySelector('.ink-still img')).opacity") == '1'
 
 
 def test_wheel(pdf_edit):

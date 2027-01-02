@@ -438,7 +438,7 @@ EGO_CARD = EGO_CARD_SETUP.replace("LOGINS", "[{id:'Profile 1'},{id:'Profile 2'}]
 def test_ego_card_and_route_changes(tour_browser, demo):
     _, evaluate = tour_browser
     evaluate(f"OrreryDemo.on={json.dumps(demo)}")
-    assert evaluate(EGO_CARD) == [True, True, False, "[profile 2]" if demo else "Profile 2", 1]
+    assert evaluate(EGO_CARD) == [True, True, False, "Profile 2", 1]
     sent = evaluate("""(async()=>{
       let sent,operation;
       beginBackendOperation=async()=>()=>{};

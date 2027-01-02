@@ -902,7 +902,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         };
         const turn=async generation=>{
           ws.onmessage({data:JSON.stringify({generation,text:'Ask PrivateFolder'})});
-          caption('Sending','Ask ***');
+          caption('Sending','Ask PrivateFolder');
           await new Promise(setImmediate);
           caption('Waiting');
           answer({after:'end',events:[
@@ -998,7 +998,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         click('Info');
         assert.equal(get('voiceDetails').hidden,false);
         assert.ok(JSON.stringify(get('voiceFacts').rows).includes('~/irodori'));
-        assert.ok(!JSON.stringify(get('voiceFacts').rows).includes('PrivateFolder'));
+        assert.ok(JSON.stringify(get('voiceFacts').rows).includes('PrivateFolder'));
         assert.deepEqual(ws.sent,[]);
         click('Proceed');
         assert.equal(get('voiceSetup').hidden,true);

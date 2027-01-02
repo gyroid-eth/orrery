@@ -10,8 +10,7 @@ Covers:
   role, model, context bar, and accurate working/waiting/offline state).
 - Removal of noisy status strings ("Address confirmed", "Not seen") in favor
   of compact icon-only indicators for expired/stale/offline states only.
-- Demo mode compatibility (OrreryDemo.on + OrreryDemo.mask) and clean removal
-  when Peer Mail is disabled.
+- Enabled peer rosters keep the same labels and controls in Demo.
 - Shared quiet roster controls and qualified remote names.
 """
 from __future__ import annotations
@@ -437,7 +436,7 @@ def test_module_uses_the_shared_roster_controls_and_public_hooks():
     assert "data-peer-party-key" in source
     assert "data-peer-machine-group" in source
     assert "oc-peer-rail-open" in source
-    assert "OrreryDemo" in source
+    assert "OrreryDemo" not in source
 
 
 HARNESS_HTML = """<!doctype html>
@@ -1167,14 +1166,12 @@ def test_expanded_live_cards_match_local_cards_and_omit_noisy_labels(tmp_path):
 
 
 @pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")
-def test_demo_mode_renders_masked_groups_and_disabled_removes_all(tmp_path):
-    # When OrreryDemo.on is true and Peer Mail is enabled, machine groups render with masked labels.
+def test_demo_keeps_group_names_and_disabled_removes_all(tmp_path):
     doc_demo = parse_html(dump_dom(tmp_path, "?peer_preview=1&demo=1&live=1&click_machine=inst-alpha"))
     demo_groups = by_attr(doc_demo, "data-peer-machine-group", "1")
     assert len(demo_groups) == 3
     alpha_header = by_attr(doc_demo, "data-peer-machine-toggle", "inst-alpha")[0]
-    assert "AlphaNode" not in alpha_header.text
-    assert "*********" in alpha_header.text
+    assert "AlphaNode" in alpha_header.text
     assert by_attr(doc_demo, "data-peer-error") == []
 
     # When Peer Mail is OFF (including normal Demo mode without peer_preview), all groups, rows, badges, and styles are removed.
@@ -1403,7 +1400,7 @@ def test_cockpit_machine_tag_layout_follows_roster_grouping_and_peer_toggle(cock
               if (!tag || document.querySelector(selector) !== tag) return false;
               OrreryDemo.on = true;
               renderRoster();
-              return !tag.isConnected;
+              return document.querySelector(selector) === tag;
             })()""")
         rows = js("""Array.from(document.querySelectorAll('#roster .agent .cbody'), body => ({
           remote: body.closest('.agent').classList.contains('peer-agent'),

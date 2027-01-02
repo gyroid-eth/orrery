@@ -4,8 +4,7 @@ page actually runs it.
 
 - A reader started by hand holds the port: the panel says so (Manual) instead
   of "OFF · Reader off", and offers no switch that would claim to stop it.
-- Demo mode: the owner login, the phone address and the Serve URL are not put
-  on the page at all (demo_mask hides only the user and host names).
+- Demo uses the same fields and original values. The browser test checks the shared mask.
 - Desktop conversation history: on when never chosen, an explicit "0" stays.
 
 Run from bridge/: ``python -m pytest tests/test_phone_settings_view.py``.
@@ -154,7 +153,7 @@ def test_macos_serve_setup_still_shows_the_terminal_command_and_copy():
 
 
 @pytest.mark.parametrize("case", ["ready", "setup", "first", "edit"])
-def test_demo_mode_puts_no_owner_address_or_serve_url_on_the_page(case):
+def test_demo_keeps_the_same_phone_setup_fields(case):
     value, steps = state(), ()
     if case == "setup":
         value = state(tailscale={"serve": "missing"}, settings={"policy_reviewed_at": None})
@@ -165,20 +164,15 @@ def test_demo_mode_puts_no_owner_address_or_serve_url_on_the_page(case):
         steps = ("Change owner or address",)
     shown = draw(value, demo=True, steps=steps)
     plain = draw(value, demo=False, steps=steps)
-    page = shown["text"] + " " + shown["fields"]
-    for secret in (OWNER, "owner.name", ORIGIN, DNS, "tail-example"):
-        assert secret not in page, (case, secret)
-    # without demo mode the same panel does show them, so the test can see them
+    assert shown == plain
     assert OWNER in plain["text"] + " " + plain["fields"] and plain["missing"] == []
-    assert "hidden in demo mode" in page
-    assert shown["missing"] == []
 
 
 def test_demo_can_change_one_field_and_keep_the_other():
     replacement = "https://other.example.ts.net:9443"
     view = draw(state(), demo=True, steps=("Change owner or address", "=phoneAddress=" + replacement, "Save"))
     assert view["puts"] == [{"owner_login": OWNER, "public_origin": replacement}]
-    assert replacement not in view["text"]
+    assert replacement in view["text"]
 
 
 def test_editing_owner_after_review_says_the_review_is_asked_again():
@@ -220,7 +214,7 @@ def under_the_switch(view):
     return order.index("phoneAccess") < order.index("phoneSwitchNote") < order.index("phoneSend")
 
 
-def test_demo_confirms_hidden_suggestions_only_on_request():
+def test_demo_confirms_suggested_values_on_request():
     view = draw(state(settings=FIRST), demo=True, steps=("#phoneAccess", "Confirm and turn on"))
     assert view["puts"] == [{"owner_login": OWNER, "public_origin": ORIGIN, "access": True}]
     assert "Reader and Send from phone stay off until step 4" in view["note"]
@@ -348,17 +342,8 @@ def test_the_android_code_holds_the_address_and_needs_a_finished_setup():
         assert draw(unfinished)["code"] == ""
 
 
-def test_demo_mode_covers_the_android_code_until_it_is_asked_for():
-    covered = draw(state(), demo=True)
-    assert covered["code"] == "" and "Show code" in covered["text"]
-    assert draw(state(), demo=True, steps=("Show code",))["code"] == draw(state())["code"]
-    assert draw(state(), demo=True, steps=("Show code", "@open"))["code"] == ""
-    steps = ("Show code", "Change owner or address", "=phoneAddress=https://new.example.ts.net:9443", "Save")
-    changed = draw(state(), demo=True, steps=steps)
-    assert not changed["missing"] and not changed["code"] and "Show code" in changed["text"]
-    assert draw(state(), demo=True, steps=steps + ("Show code",))["code"]
-    back = ("Change owner or address", "=phoneAddress=" + ORIGIN, "Save")
-    assert not draw(state(), demo=True, steps=steps + back)["code"]
+def test_demo_mode_keeps_the_same_android_code():
+    assert draw(state(), demo=True)["code"] == draw(state())["code"] != ""
 
 
 @pytest.mark.parametrize("text,digest", [

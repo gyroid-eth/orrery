@@ -25,6 +25,15 @@ from mobile_input import OSObserver
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = re.compile(r"[a-f0-9]{40}|[a-f0-9]{64}")
 BOOT = re.compile(r"[0-9]{1,12}-([1-9][0-9]{0,8})")
+WAITED_OPERATIONS = frozenset({
+    "send", "batch send", "exit", "permission restart", "reboot", "restart",
+    "cockpit write", "terminal action", "checkout", "voice",
+})
+# Canonical route templates emitted by orrery_backend.track_backend_writes.
+WAITED_ROUTE = re.compile(
+    r"/(?:_mobile|api|assets|network|telemetry|voice)(?:/(?:[a-z0-9_-]+|\{[a-z_]+\}))*"
+)
+MAX_WAITED_OPERATION_LENGTH = 128
 # Closing a listener can precede process exit while cockpit work unwinds.
 BACKEND_STOP_TIMEOUT = 30.0
 STOP_TIMESTAMPS = ("term_sent_at", "process_exited_at", "port_cleared_at")
@@ -137,6 +146,14 @@ def _timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
+def _allowed_waited_operation(operation: object) -> bool:
+    return (
+        isinstance(operation, str)
+        and len(operation) <= MAX_WAITED_OPERATION_LENGTH
+        and (operation in WAITED_OPERATIONS or bool(WAITED_ROUTE.fullmatch(operation)))
+    )
+
+
 def _log_restart(payload: dict, port: int, root: Path, runtime: dict) -> None:
     old_boot = payload.get("boot", "")
     old_sha = payload.get("running_commit", "")
@@ -150,9 +167,7 @@ def _log_restart(payload: dict, port: int, root: Path, runtime: dict) -> None:
     new_boot = now.get("boot") if now.get("boot") != old_boot else None
     error = payload.get("error")
     waited = payload.get("waited")
-    allowed = {"send", "batch send", "exit", "permission restart", "reboot", "restart",
-               "cockpit write", "terminal action", "checkout"}
-    operations = sorted({op for op in waited if isinstance(op, str) and op in allowed}) if isinstance(waited, list) else []
+    operations = sorted({op for op in waited if _allowed_waited_operation(op)}) if isinstance(waited, list) else []
     state = _state_dir()
     state.mkdir(exist_ok=True, parents=True, mode=0o700)
     attempt = _attempt_file(root, runtime, port, target)

@@ -519,7 +519,7 @@ function placeCrops(box,tiles){
     const rowCopy=event=>event.target.closest(copyHolder);
     function dressRowCopy(event){
       const holder=event.target.closest('.conversation-event')?.querySelector(':scope>'+copyHolder);
-      const button=holder?.querySelector('button:not(.conversation-code-copy)');if(!button)return;
+      const button=holder?.querySelector('button:not(.conversation-code-copy,.read-reply)');if(!button)return;
       const focused=document.activeElement===button;
       button.classList.add('conversation-code-copy');motion?.enhanceCopies(holder);
       // The face wraps the button, and moving a focused button drops its focus.
@@ -532,6 +532,11 @@ function placeCrops(box,tiles){
       const row=button.closest('.conversation-event'),record=events.get(row.dataset.eventId);
       if(!record)return;
       if(holder.classList.contains('conversation-reply-copy')){
+        if(button.classList.contains('read-reply')){
+          if(record.truncated||!scroll.readSelection){root.showToast?.('Full reply or reading unavailable.',true);return;}
+          scroll.readSelection(button,record.text);
+          return;
+        }
         if(record.role==='assistant')root.OrreryConversationMarkdown.copyWith(button,record.text);
         return;
       }
@@ -1601,6 +1606,8 @@ function placeCrops(box,tiles){
           return nearEnqueue(item)||coarseSameSecond(item)&&(appendOnly||sequence>=item.nextRead);
         });
         let candidates=event.kind==='text'?eligible.filter(item=>item.matchable&&!event.truncated&&item.text===text):[];
+        if(!candidates.length&&event.kind==='text'&&!event.truncated&&text.startsWith('$'))
+          candidates=eligible.filter(item=>item.matchable&&root.OrreryConversationMarkdown?.skillEcho?.(item.text,providerLabel)===text);
         // Prefer a literal exact match before trying a known attachment wrapper.
         if(!candidates.length&&event.kind==='text'&&imageText!==text)candidates=eligible.filter(item=>item.matchable&&!event.truncated&&item.text===imageText);
         // A quoted send is compared as a reference: the header timestamp is
@@ -2558,6 +2565,18 @@ function placeCrops(box,tiles){
           copy.setAttribute('aria-label',words?'Copy my message':'Copy reply');
           if(words)messageCopies.set(copy,{words,sent:event.text,shown:event.input_display_text});
           holder.append(copy);article.append(holder);
+          if(!words&&root.OrreryPdfSpeech){
+            const speaker=document.createElement('button');
+            speaker.type='button';speaker.className='cockpit-control read-reply';
+            speaker.reading=passage=>{
+              const active=Boolean(passage);
+              if(speaker.active===active)return;
+              speaker.active=active;speaker.title=active?'Stop reading':'Read reply';
+              speaker.setAttribute('aria-label',speaker.title);
+              speaker.innerHTML=root.OrreryPdfSpeech.speechIcon(active);
+            };
+            speaker.reading(null);holder.append(speaker);
+          }
         }
       }
       // Comments sent without a message have no text below them, so the last comment takes the press.

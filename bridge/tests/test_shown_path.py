@@ -535,3 +535,220 @@ def test_the_app_rejection_of_a_missing_path_falls_through_to_the_backend():
     final = re.search(r"if\(/([^/]+)/\.test\(detail\)\)\{", body).group(1)
     assert "no such path" not in final
     assert "must be absolute" in final
+
+
+def _wrapped_links(rows: list[tuple[str, bool]], *, cols: int, cwd: Path, pad_empty_right: set[int] | None = None):
+    """Run the cockpit's link providers on multi-row pane output backed by the
+    real ``probe_shown_path`` helper over a local ephemeral HTTP server,
+    mimicking xterm's provider precedence."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            text = body["text"]
+            res = ob.probe_shown_path(text, cwd=cwd if body.get("pane") else None)
+            out = None if not res else {
+                "path": res[0],
+                "resolved": str(res[1][0]) if len(res[1]) == 1 else None,
+            }
+            encoded = json.dumps(out).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        script = f"""
+const rows = {json.dumps(rows)};
+const cols = {cols};
+const padEmpty = new Set({json.dumps(sorted(pad_empty_right or set()))});
+const session = 'Fixture', meta = {{paneId: '%1'}};
+function makeLine(row, wrapped, rowIdx) {{
+  const cells = [];
+  for (const ch of row) {{
+    if (/[^\\x00-\\x7f]/.test(ch)) cells.push([ch, 2], ['', 0]);
+    else cells.push([ch, 1]);
+  }}
+  const full = padEmpty.has(rowIdx);
+  if (full) {{
+    while (cells.length < cols) cells.push(['', 1]);
+  }}
+  const rawFull = cells.filter(([, w]) => w !== 0).map(([c]) => c || ' ').join('');
+  return {{
+    isWrapped: wrapped,
+    length: cells.length,
+    translateToString: (trim) => trim ? row.replace(/ +$/, '') : rawFull,
+    getCell(col, cell) {{
+      if (col < 0 || col >= cells.length) return undefined;
+      const [chars, width] = cells[col];
+      Object.assign(cell, {{ getChars: () => chars, getWidth: () => width }});
+      return cell;
+    }},
+  }};
+}}
+const lineObjs = rows.map(([t, w], idx) => makeLine(t, w, idx));
+const term = {{
+  cols,
+  providers: [],
+  buffer: {{ active: {{ length: lineObjs.length, getLine: i => lineObjs[i], getNullCell: () => ({{}}) }} }},
+  registerLinkProvider(p) {{ this.providers.push(p); }},
+}};
+const opened = [];
+const probeCache = new Map();
+function revealLocalPath(path, opts={{}}) {{ opened.push({{path, literal: Boolean(opts.literal)}}); }}
+async function probeLocalPath(text, pane=null, cache=probeCache) {{
+  const key = (pane ? 'R:' : 'A:') + text;
+  if (cache.has(key)) return cache.get(key);
+  const promise = fetch('http://127.0.0.1:{port}/probe', {{
+    method: 'POST',
+    headers: {{'Content-Type': 'application/json'}},
+    body: JSON.stringify({{text, pane: Boolean(pane)}}),
+  }}).then(r => r.json());
+  cache.set(key, promise);
+  return promise;
+}}
+{_pane_link_script()}
+(async () => {{
+  const perRow = {{}};
+  for (let y = 1; y <= rows.length; y++) {{
+    const replies = await Promise.all(term.providers.map(p => new Promise(r => p.provideLinks(y, r))));
+    const used = new Set();
+    const kept = [];
+    for (const list of replies) {{
+      for (const link of (list || [])) {{
+        const s = link.range.start.y < y ? 1 : link.range.start.x;
+        const e = link.range.end.y > y ? cols : link.range.end.x;
+        let overlap = false;
+        for (let c = s; c <= e; c++) if (used.has(c)) {{ overlap = true; break; }}
+        if (overlap) continue;
+        for (let c = s; c <= e; c++) used.add(c);
+        kept.push(link);
+      }}
+    }}
+    const rowRes = [];
+    for (const link of kept) {{
+      opened.length = 0;
+      await link.activate({{preventDefault(){{}}}});
+      rowRes.push({{text: link.text, range: link.range, path: opened[0]?.path, literal: opened[0]?.literal}});
+    }}
+    perRow[y] = rowRes;
+  }}
+  console.log(JSON.stringify(perRow));
+}})();
+"""
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=20, check=True)
+        return {int(k): v for k, v in json.loads(done.stdout).items()}
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.skipif(NODE is None, reason="no node")
+def test_soft_wrapped_paths_open_from_every_row_including_narrow_47_cols_and_cjk(tmp_path):
+    ascii_file = tmp_path / "very-long-directory-name" / "sub-directory" / "report-2026.md"
+    ascii_file.parent.mkdir(parents=True)
+    ascii_file.write_text("x")
+    rel_file = tmp_path / "bridge" / "tests" / "very_long_sub" / "test_wrapped_case.py"
+    rel_file.parent.mkdir(parents=True)
+    rel_file.write_text("x")
+    jp_file = tmp_path / "My Projects" / "日本語フォルダ" / "記録 (1).md"
+    jp_file.parent.mkdir(parents=True)
+    jp_file.write_text("x")
+
+    # 3-row soft-wrap (47-col phone width)
+    p = str(ascii_file)
+    res3 = _wrapped_links([(p[:25], False), (p[25:50], True), (p[50:], True)], cols=47, cwd=tmp_path)
+    for row in (1, 2, 3):
+        assert len(res3[row]) == 1
+        assert res3[row][0]["path"] == p
+        assert res3[row][0]["range"] == {"start": {"x": 1, "y": 1}, "end": {"x": len(p[50:]), "y": 3}}
+
+    # Soft-wrapped relative path (47 cols)
+    rel = "bridge/tests/very_long_sub/test_wrapped_case.py"
+    res_rel = _wrapped_links([(rel[:28], False), (rel[28:], True)], cols=47, cwd=tmp_path)
+    for row in (1, 2):
+        assert len(res_rel[row]) == 1
+        assert res_rel[row][0]["path"] == str(rel_file)
+        assert res_rel[row][0]["literal"] is True
+        assert res_rel[row][0]["range"] == {"start": {"x": 1, "y": 1}, "end": {"x": len(rel[28:]), "y": 2}}
+
+    # Soft-wrapped path with spaces + Japanese + trailing prose (47 cols)
+    jp = str(jp_file)
+    mid = jp.index("日本語") + 2
+    res_jp = _wrapped_links([(jp[:mid], False), (jp[mid:] + " はうまくいった", True)], cols=47, cwd=tmp_path)
+    # Row 1 covers both the pre-space prefix and the post-space continuation; every link opens the full file.
+    assert [link["path"] for link in res_jp[1]] == [jp, jp]
+    assert len(res_jp[2]) == 1 and res_jp[2][0]["path"] == jp and res_jp[2][0]["literal"] is True
+    assert res_jp[2][0]["range"]["start"] == {"x": 1, "y": 1}
+    assert res_jp[2][0]["range"]["end"] == {"x": wcswidth(jp[mid:]), "y": 2}
+
+    # Soft-wrapped quoted path with spaces
+    quoted = f'"{jp}"'
+    res_q = _wrapped_links([(quoted[:mid + 1], False), (quoted[mid + 1:], True)], cols=47, cwd=tmp_path)
+    for row in (1, 2):
+        assert len(res_q[row]) == 1 and res_q[row][0]["path"] == jp
+
+
+@pytest.mark.skipif(NODE is None, reason="no node")
+def test_soft_wrap_preserves_real_space_at_wrap_edge_and_strips_cjk_padding(tmp_path):
+    # Space lands right at the last column before soft-wrap (47-col boundary).
+    spaced = tmp_path / "My Projects" / "report.md"
+    spaced.parent.mkdir(parents=True)
+    spaced.write_text("x")
+    sp_str = str(spaced)
+    sp = sp_str.index(" ")
+    row1, row2 = sp_str[:sp + 1], sp_str[sp + 1:]
+    res_sp = _wrapped_links([(row1, False), (row2, True)], cols=len(row1), cwd=tmp_path)
+    assert [l["path"] for l in res_sp[1]] == [sp_str, sp_str]
+    assert len(res_sp[2]) == 1 and res_sp[2][0]["path"] == sp_str and res_sp[2][0]["literal"] is True
+
+    # Empty cell at the right edge (wide CJK char wrap padding) is stripped so no bogus space is inserted.
+    cjk = tmp_path / "notes" / "日本語レポート.md"
+    cjk.parent.mkdir(parents=True)
+    cjk.write_text("x")
+    cjk_str = str(cjk)
+    cut = cjk_str.index("日本語")
+    res_pad = _wrapped_links([(cjk_str[:cut], False), (cjk_str[cut:], True)],
+                             cols=len(cjk_str[:cut]) + 1, cwd=tmp_path, pad_empty_right={0})
+    for row in (1, 2):
+        assert len(res_pad[row]) == 1 and res_pad[row][0]["path"] == cjk_str
+
+
+@pytest.mark.skipif(NODE is None, reason="no node")
+def test_hard_breaks_are_not_joined_and_wrapped_urls_are_untouched(tmp_path):
+    (tmp_path / "a").write_text("a")
+    (tmp_path / "ab").write_text("ab")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text("a")
+    (tmp_path / "one.md").write_text("1")
+    (tmp_path / "two.md").write_text("2")
+
+    # Hard newline never joins /a with "  b is broken" into /ab.
+    res_a = _wrapped_links([(f"Modified {tmp_path}/a", False), ("  b is broken", False)], cols=80, cwd=tmp_path)
+    assert len(res_a[1]) == 1 and res_a[1][0]["path"] == str(tmp_path / "a")
+    assert res_a[2] == []
+
+    # Narrow 47-col directory header + indented child filename never opens the child when clicking the directory.
+    dir_line = f"{tmp_path}/tests/"
+    res_dir = _wrapped_links([(dir_line, False), ("  test_a.py", False)], cols=47, cwd=tmp_path)
+    assert len(res_dir[1]) == 1 and res_dir[1][0]["path"] == dir_line
+    assert res_dir[2] == []
+
+    # Two separate paths stay separate.
+    res_list = _wrapped_links([(f"  {tmp_path}/one.md", False), (f"  {tmp_path}/two.md", False)], cols=80, cwd=tmp_path)
+    assert [l["path"] for l in res_list[1]] == [str(tmp_path / "one.md")]
+    assert [l["path"] for l in res_list[2]] == [str(tmp_path / "two.md")]
+
+    # Soft-wrapped URL is left to WebLinksAddon; path providers emit nothing on either row.
+    res_url = _wrapped_links([("https://example.com/very/long/path/to/", False), ("sub/page.html", True)], cols=47, cwd=tmp_path)
+    assert res_url == {1: [], 2: []}

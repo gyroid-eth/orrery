@@ -115,7 +115,7 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 guard allowed else { throw AnnotationError("Sticker is not pending") }
                 let keys = try stack.prepend(request.items,agent:agent,provider:provider,checked:sync)
                 if !stack.header.isVisible { try stack.show() }
-                self.acknowledge(request,keys:keys,display:stack.currentDisplay ?? display,output:output,wait:wait)
+                self.acknowledge(request,keys:keys,display:display,output:output,wait:wait)
             } catch {
                 StickerInbox.write(["status":"error","message":(error as? AnnotationError)?.description ?? "Sticker operation failed"],to:output)
                 try? output.close()
@@ -176,7 +176,7 @@ final class Presenter: NSObject, NSApplicationDelegate {
                           delivery.agent.map({ $0.range(of:#"\A[A-Za-z0-9_-]{1,32}\z"#,options:.regularExpression) != nil }) ?? true
                           else { throw AnnotationError("Invalid sticker destination") }
                     self.present(next,in:stack,agent:delivery.agent,provider:next.provider ?? delivery.provider,
-                                 display:display.id,output:output,wait:delivery.wait)
+                                 display:owner,output:output,wait:delivery.wait)
                 }
                 if let connection {
                     let message = StickerInbox.Delivery(request:input,agent:agent,provider:provider,wait:wait,reconcile:restore != nil)
@@ -197,7 +197,8 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 // A close hint must never start a display or replay unrelated cards.
                 if restore != nil && !input.isEmpty { inbox.closeList(); exit(0) }
                 let store = try PendingStickers(display:owner)
-                let stack = try StickerStack(items:[],agent:nil,screen:screen,store:store,owner:owner)
+                let stack = try StickerStack(items:[],agent:nil,screen:screen,store:store,owner:owner,
+                                             restorePlacement:restore != nil || request.display == 0)
                 self.stack = stack
                 stack.report = { [weak self] event in
                     guard let self else { return }
@@ -207,7 +208,7 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 if !stack.cards.isEmpty { try stack.show() }
                 stack.reconcile(nil)
                 if restore != nil { stack.finishIfIdle(); return }
-                present(request,in:stack,agent:agent,provider:provider,display:display.id,
+                present(request,in:stack,agent:agent,provider:provider,display:owner,
                         output:.standardOutput,wait:wait)
                 return
             }

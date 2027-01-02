@@ -30,7 +30,6 @@
   const face = name => '/telemetry/portrait?v=4&style=pixel&name=' + encodeURIComponent(name);
   const agents = () => (typeof currentAgents === 'undefined' ? [] : currentAgents)
     .filter(agent => agent?.running && agent.name).map(agent => agent.name);
-  const shown = name => OrreryDemo.on ? OrreryDemo.mask(name) : name;
 
   function stop() {
     request++;
@@ -85,12 +84,12 @@
     for (const name of mine) {
       const chip = document.createElement('span');
       chip.className = 'scientist-agent';
-      chip.append(shown(name));
+      chip.append(name);
       if (voices.choice(name)) {
         const undo = document.createElement('button');
         undo.type = 'button';
         undo.dataset.agent = name;
-        undo.title = 'Back to the automatic voice for ' + shown(name);
+        undo.title = 'Back to the automatic voice for ' + name;
         undo.setAttribute('aria-label', undo.title);
         undo.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>';
         undo.onclick = () => { voices.choose(name, null); showNow(); give.focus(); };
@@ -101,7 +100,7 @@
     }
     if (!mine.length) using.textContent = 'No running agent uses this voice.';
     const others = all.filter(name => !mine.includes(name)).sort();
-    give.replaceChildren(new Option('Give to an agent…', ''), ...others.map(name => new Option(shown(name), name)));
+    give.replaceChildren(new Option('Give to an agent…', ''), ...others.map(name => new Option(name, name)));
     give.disabled = !others.length;
   }
 

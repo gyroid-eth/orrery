@@ -240,7 +240,8 @@ def test_text_only_demo_keeps_ink_files_and_other_notes(cockpit):
       void sendPrompt({fromSendButton:true});
     })()""")
     wait("!!document.querySelector('.image-text-review')")
-    assert js("""!/(ReviewFixture|Check contrast|Pen text|extra.txt|untrusted detail|chart.png)/.test(
+    assert js("document.querySelector('.image-text-review pre').textContent.includes('Check contrast')")
+    assert js("""!/(Pen text|extra.txt|untrusted detail)/.test(
         document.querySelector('.image-text-review').outerHTML)""")
     assert js("pinDeck.reader.notes[0].comment==='Check contrast'")
     js.press('.image-text-review button')
