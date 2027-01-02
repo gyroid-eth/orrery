@@ -495,6 +495,48 @@ def test_text_put_away_during_a_change_comes_back_with_the_current_words(change,
         assert shown == ["**** and Maple"] + [expected] * 3
 
 
+def test_directory_wraps_after_slashes_and_masks_across_breaks():
+    with browser() as (go, js):
+        open_demo(go, js, "demo=1&mask=field-notes%2F2026")
+        result = js("""(async()=>{
+          const card=document.createElement('div');
+          card.innerHTML=agentDetailHTML(agentDetailModel({name:'FixtureAgent',
+            cwd:'/home/fixture/Documents/field-notes/2026/summer'},'/home/fixture',[],54));
+          document.body.append(card);
+          await new Promise(requestAnimationFrame);
+          const path=card.querySelector('.agent-detail-directory');
+          const masked=path.textContent;
+          localStorage.setItem('orrery.demo-mask-locations.v1','1');
+          OrreryDemo.refresh({on:true,identity:{users:['fixture'],hosts:[]},words:[]});
+          const strict=path.textContent;
+          OrreryDemo.refresh({on:false});
+          document.body.append(path);
+          path.style.cssText='position:fixed;top:0;left:0;font:14px monospace';
+          const before=path.cloneNode(false);
+          before.innerHTML='~/<wbr>Documents/<wbr>field-notes/<wbr>2026/<wbr>summer';
+          document.body.append(before);
+          function breaks(el){
+            const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+            const range=document.createRange(),lines=[];
+            for(let n;n=walker.nextNode();){
+              for(let i=0;i<n.length;i++){
+                range.setStart(n,i);range.setEnd(n,i+1);
+                lines.push(range.getBoundingClientRect().top);
+              }
+            }
+            return lines.join();
+          }
+          const differences=[];
+          for(let width=12;width<28;width++){
+            path.style.width=before.style.width=width+'ch';
+            if(breaks(path)!==breaks(before))differences.push(width);
+          }
+          return [masked,strict,path.innerHTML,differences];
+        })()""")
+        assert result == ["~/Documents/****************/summer", "[path]",
+                          "~/<wbr>Documents/<wbr>field-notes/<wbr>2026/<wbr>summer", []]
+
+
 def test_words_in_the_url_count_for_that_page_and_its_pane_windows():
     with browser() as (go, js):
         open_demo(go, js, "demo=1&mask=Kobo,%E3%83%9F%E3%83%A9%E3%83%8E")

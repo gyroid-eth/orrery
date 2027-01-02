@@ -11032,8 +11032,9 @@ function agentDetailHTML(detail,mini=false){
     if(!value)return'';
     const directory=icon==='directory';
     const escaped=esc(value);
+    const content=directory?escaped.replaceAll('/','/<wbr>'):escaped;
     return agentDetailItem(icon,`${label}: ${directory?detail.cwd:value}`,
-      `<span class="agent-detail-value agent-detail-${icon}"${directory?' data-demo-path':''}>${escaped}</span>`,
+      `<span${directory?' data-demo-path':''} class="agent-detail-value agent-detail-${icon}">${content}</span>`,
       directory?detail.cwd:null,mini&&caption?agentDetailDockLabel(caption):undefined);
   };
   let lineage=text('parent','Parent',detail.parent);

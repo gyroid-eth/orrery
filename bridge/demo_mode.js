@@ -187,7 +187,7 @@
   const originals=new WeakMap(); // text node -> {original, masked, by: the masker used}
   const attributeOriginals=new WeakMap();
   let remasking=false;
-  function maskText(node){
+  function maskText(node,walking=false){
     if(node.parentElement?.htmlTokenEditor)return;
     // Native operation labels are UI chrome, not paths/commands/recipients.
     // Only this app-created leaf is exempt; its target remains normal text.
@@ -195,13 +195,29 @@
     const row=rowOf(node);
     if(row){pendingRows.add(row);return;}
     const shown=node.nodeValue;
-    if(!shown)return;
     const kept=originals.get(node);
     // Our own write comes back through the observer: nothing to do. Text that was
     // off the page during a refresh still has the earlier masker's words.
     if(!remasking&&kept&&kept.masked===shown&&kept.by===api.project)return;
-    const value=kept&&kept.masked===shown?kept.original:shown;
     const wholePath=node.parentElement?.hasAttribute('data-demo-path');
+    // A directory has a <wbr> after each slash. Match the entire path, then
+    // write back at its original breaks, even after a single [path] marker.
+    if(wholePath&&node.parentElement.firstElementChild?.tagName==='WBR'){
+      if(walking&&node.previousSibling)return;
+      const parts=Array.from(node.parentElement.childNodes).filter(n=>n.nodeType===3);
+      const path=parts.map(n=>realSlice(n)).join('');
+      const view=api.projectText(path,{wholePath:true});
+      let from=0;
+      for(const part of parts){
+        const slash=path.indexOf('/',from);
+        const to=slash<0?path.length:slash+1;
+        view.write(part,view.shownOffset(from),view.shownOffset(to));
+        from=to;
+      }
+      return;
+    }
+    if(!shown)return;
+    const value=kept&&kept.masked===shown?kept.original:shown;
     const literalPath=node.parentElement?.getAttribute('data-demo-path-value');
     const {text:masked,ranges}=api.project(value,{wholePath,literalPath});
     if(masked!==value){originals.set(node,{original:value,masked,ranges,by:api.project});node.nodeValue=masked;}
@@ -244,18 +260,18 @@
     });
     let node;
     while((node=walker.nextNode())){
-      if(node.nodeType===3)maskText(node);else maskAttributes(node);
+      if(node.nodeType===3)maskText(node,true);else maskAttributes(node);
     }
     maskRows();
   }
   api.maskContent=walk;
   // Motion divides text only after projection. Keep the original offsets on
   // the new text nodes for the same selection-copy behavior as ordinary DOM.
-  api.projectText=function(value,{streaming=false}={}){
+  api.projectText=function(value,{streaming=false,wholePath=false}={}){
     const node=typeof value==='string'?null:value,kept=node&&originals.get(node);
     const original=node?(kept?.masked===node.data?kept.original:node.data):value;
     const parent=node?.parentElement;
-    const {text,ranges}=api.project(original,{streaming,wholePath:parent?.hasAttribute('data-demo-path'),
+    const {text,ranges}=api.project(original,{streaming,wholePath:wholePath||parent?.hasAttribute('data-demo-path'),
       literalPath:parent?.getAttribute('data-demo-path-value')});
     const offset=(at,end=false)=>window.OrreryDemoMask.originalOffset(at,ranges,end);
     function shownOffset(at){
