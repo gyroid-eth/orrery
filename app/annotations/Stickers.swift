@@ -102,7 +102,6 @@ struct DisplayArea: Equatable {
     let id: UInt32?
     let frame: NSRect
     let visible: NSRect
-    var scale: CGFloat = 1
 }
 
 final class StickerStack: NSObject {
@@ -146,12 +145,8 @@ final class StickerStack: NSObject {
             let area = screen.visibleFrame.insetBy(dx: 8, dy: 8)
             guard area.width > 0, area.height > 0 else { return nil }
             let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-            return DisplayArea(id: id, frame: screen.frame, visible: area, scale: screen.backingScaleFactor)
+            return DisplayArea(id: id, frame: screen.frame, visible: area)
         }
-    }
-    var currentDisplay: UInt32? {
-        (header.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-            ?? displayNumber?.uint32Value
     }
     private var visible: NSRect
     private let width: CGFloat
@@ -246,23 +241,15 @@ final class StickerStack: NSObject {
                 }
                 self.arrange(at: top)
                 self.homeTopLeft = NSPoint(x: self.header.frame.minX, y: self.header.frame.maxY)
-                if let place = self.placed {
-                    self.placed = NSPoint(x: place.x + self.header.frame.minX - before.minX,
-                                          y: place.y + self.header.frame.minY - before.minY)
-                }
                 self.savePlacement()
             } else if displays.count <= 1 {
                 self.arrange(at: top)
-                if let place = self.placed {
-                    self.placed = NSPoint(x: place.x + self.header.frame.minX - before.minX,
-                                          y: place.y + self.header.frame.minY - before.minY)
-                }
             } else {
                 self.moveUnclamped(to: top)
-                if let place = self.placed {
-                    self.placed = NSPoint(x: place.x + self.header.frame.minX - before.minX,
-                                          y: place.y + self.header.frame.minY - before.minY)
-                }
+            }
+            if let place = self.placed {
+                self.placed = NSPoint(x: place.x + self.header.frame.minX - before.minX,
+                                      y: place.y + self.header.frame.minY - before.minY)
             }
         }
         bar.onClick = { [weak self] in

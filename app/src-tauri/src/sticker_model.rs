@@ -625,20 +625,11 @@ pub fn monitor_for(monitors: &[Monitor], x: f64, y: f64) -> Option<&Monitor> {
         })
 }
 
-fn rect_matches(a: Rect, b: Rect) -> bool {
-    (a.x - b.x).abs() < 1.0
-        && (a.y - b.y).abs() < 1.0
-        && (a.width - b.width).abs() < 1.0
-        && (a.height - b.height).abs() < 1.0
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedPlacement {
     pub x: f64,
     pub y: f64,
-    pub work: Rect,
     pub folded_origin: Option<(f64, f64)>,
-    pub folded_moved: bool,
 }
 
 impl SavedPlacement {
@@ -646,13 +637,6 @@ impl SavedPlacement {
         let mut obj = serde_json::json!({
             "x": self.x,
             "y": self.y,
-            "work": {
-                "x": self.work.x,
-                "y": self.work.y,
-                "width": self.work.width,
-                "height": self.work.height,
-            },
-            "foldedMoved": self.folded_moved,
         });
         if let Some((fx, fy)) = self.folded_origin {
             obj["foldedOrigin"] = serde_json::json!([fx, fy]);
@@ -664,16 +648,6 @@ impl SavedPlacement {
         let num = |v: &Value| v.as_f64().filter(|n| n.is_finite());
         let x = num(value.get("x")?)?;
         let y = num(value.get("y")?)?;
-        let work_obj = value.get("work")?;
-        let work = Rect {
-            x: num(work_obj.get("x")?)?,
-            y: num(work_obj.get("y")?)?,
-            width: num(work_obj.get("width")?)?,
-            height: num(work_obj.get("height")?)?,
-        };
-        if work.width <= 0.0 || work.height <= 0.0 {
-            return None;
-        }
         let folded_origin = value.get("foldedOrigin").and_then(|v| {
             let arr = v.as_array()?;
             if arr.len() != 2 {
@@ -681,16 +655,10 @@ impl SavedPlacement {
             }
             Some((num(&arr[0])?, num(&arr[1])?))
         });
-        let folded_moved = value
-            .get("foldedMoved")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
         Some(Self {
             x,
             y,
-            work,
             folded_origin,
-            folded_moved,
         })
     }
 }
@@ -1093,9 +1061,8 @@ pub struct StickerSession {
     pub folded_origin: Option<(f64, f64)>,
     /// The folded header was dragged, so the stack opens there and not where it was folded.
     pub folded_moved: bool,
-    /// Last user-chosen unfolded origin and display work area, preserved while a display is unplugged.
+    /// Last user-chosen unfolded origin, preserved while a display is unplugged.
     pub home_origin: Option<(f64, f64)>,
-    pub home_work: Option<Rect>,
     /// Skip default top-right re-placement on the initial resize when restored from saved placement.
     pub placed_from_saved: bool,
     pub items: Vec<StickerItem>,
@@ -1108,7 +1075,6 @@ pub struct StickerSession {
     pub drag_expanded: bool,
     pub drag_origin: Option<Rect>,
     pub drag_work: Option<Rect>,
-    pub drag_start_scale: Option<f64>,
 }
 
 impl StickerSession {
@@ -1372,19 +1338,27 @@ impl StickerStore {
         let saved = self
             .preferred_placement
             .clone()
-            .filter(|placement| monitors.iter().any(|m| rect_matches(m.work, placement.work)));
+            .filter(|placement| monitors.iter().any(|m| m.contains(placement.x, placement.y)));
         let target = saved
             .as_ref()
-            .and_then(|placement| monitors.iter().find(|m| rect_matches(m.work, placement.work)))
+            .and_then(|placement| monitors.iter().find(|m| m.contains(placement.x, placement.y)))
             .or_else(|| monitors.iter().find(|m| m.primary))
             .or_else(|| monitors.first());
-        if let Some(session) = self.sessions.values_mut().find(|session| {
-            target.is_some() && work_area_of(monitors, session.bounds) == target.map(|m| m.work)
-        }) {
+        let existing_label = if saved.is_some() && self.sessions.len() == 1 {
+            self.sessions.values().next().map(|session| session.label.clone())
+        } else {
+            self.sessions
+                .values()
+                .find(|session| {
+                    target.is_some() && work_area_of(monitors, session.bounds) == target.map(|m| m.work)
+                })
+                .map(|session| session.label.clone())
+        };
+        if let Some(label) = existing_label {
+            let session = self.sessions.get_mut(&label).expect("existing session");
             if session.url != url {
                 return Err("sticker origin changed".to_owned());
             }
-            let label = session.label.clone();
             self.requests.insert(request.request_id.clone(), label.clone());
             session.prepend(request, self.next_id);
             return Ok(BeginShow::Appended { label });
@@ -1399,7 +1373,7 @@ impl StickerStore {
         }
         let existing: Vec<Rect> = self.sessions.values().map(|session| session.bounds).collect();
         let screens = target.map(std::slice::from_ref).unwrap_or(monitors);
-        let (bounds, home_origin, home_work, placed_from_saved, folded_origin) =
+        let (bounds, home_origin, placed_from_saved, folded_origin) =
             if let Some(ref placement) = saved {
                 let clamped = clamp_to_work(
                     Rect {
@@ -1413,14 +1387,12 @@ impl StickerStore {
                 (
                     clamped,
                     Some((clamped.x, clamped.y)),
-                    Some(placement.work),
                     true,
                     placement.folded_origin,
                 )
             } else {
                 (
                     place_stack(screens, width, INITIAL_STACK_HEIGHT, &existing)?,
-                    None,
                     None,
                     false,
                     None,
@@ -1437,7 +1409,6 @@ impl StickerStore {
             folded_origin,
             folded_moved: false,
             home_origin,
-            home_work,
             placed_from_saved,
             items: Vec::new(),
             files: HashMap::new(),
@@ -1457,7 +1428,6 @@ impl StickerStore {
             drag_expanded: false,
             drag_origin: None,
             drag_work: None,
-            drag_start_scale: None,
         };
         self.requests.insert(request.request_id.clone(), label.clone());
         session.prepend(request, self.next_id);
@@ -1712,15 +1682,10 @@ impl StickerStore {
         }
         let updated_placement = if unfolded_from_moved {
             session.home_origin = Some((bounds.x, bounds.y));
-            work_area_of(monitors, bounds).map(|work| {
-                session.home_work = Some(work);
-                SavedPlacement {
-                    x: bounds.x,
-                    y: bounds.y,
-                    work,
-                    folded_origin: session.folded_origin,
-                    folded_moved: false,
-                }
+            Some(SavedPlacement {
+                x: bounds.x,
+                y: bounds.y,
+                folded_origin: session.folded_origin,
             })
         } else {
             None
@@ -1735,22 +1700,6 @@ impl StickerStore {
             rects: out_rects,
             initial,
         }
-    }
-
-    pub fn take_drag_scale_change(&mut self, label: &str, monitors: &[Monitor]) -> bool {
-        let Some(session) = self.sessions.get_mut(label) else {
-            return false;
-        };
-        let Some(start_scale) = session.drag_start_scale.take() else {
-            return false;
-        };
-        let after_scale = monitor_for(
-            monitors,
-            session.bounds.x + session.bounds.width / 2.0,
-            session.bounds.y + session.bounds.height / 2.0,
-        )
-        .map(|monitor| monitor.scale);
-        after_scale.is_some_and(|scale| (scale - start_scale).abs() > 0.01)
     }
 
     pub fn move_window(
@@ -1779,15 +1728,6 @@ impl StickerStore {
                 y: session.bounds.y + dy * k,
                 ..session.bounds
             };
-            let from_scale = monitor_for(
-                monitors,
-                session.bounds.x + session.bounds.width / 2.0,
-                session.bounds.y + session.bounds.height / 2.0,
-            )
-            .map(|monitor| monitor.scale);
-            if session.drag_start_scale.is_none() {
-                session.drag_start_scale = from_scale;
-            }
             let target = if ended {
                 clamp_to_work(base, monitors)
             } else {
@@ -1808,15 +1748,10 @@ impl StickerStore {
                 if session.stack_width > 100.0 {
                     session.home_origin = Some((session.bounds.x, session.bounds.y));
                 }
-                work_area_of(monitors, session.bounds).map(|work| {
-                    session.home_work = Some(work);
-                    SavedPlacement {
-                        x: session.bounds.x,
-                        y: session.bounds.y,
-                        work,
-                        folded_origin: session.folded_origin,
-                        folded_moved: session.folded_moved,
-                    }
+                Some(SavedPlacement {
+                    x: session.bounds.x,
+                    y: session.bounds.y,
+                    folded_origin: session.folded_origin,
                 })
             } else {
                 None
@@ -2772,14 +2707,15 @@ mod tests {
             .move_window_drag(&label, -400.0, 0.0, true, &side_by_side)
             .unwrap();
         assert_eq!(settled.x, -600.0);
-        assert!(store.take_drag_scale_change(&label, &side_by_side));
         let saved = store.preferred_placement().cloned().expect("placement saved");
         assert_eq!(SavedPlacement::from_json(&saved.to_json()), Some(saved.clone()));
 
-        // Next sticker appends to the moved stack on the left monitor.
+        // Next sticker appends to the moved stack even if the taskbar height changed.
+        let mut resized_left = side_by_side.clone();
+        resized_left[1].work.height -= 10.0;
         let req2 = validate_request(&request("req-m2", "Second?")).unwrap();
         let outcome = store
-            .begin_show(req2, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &side_by_side)
+            .begin_show(req2, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &resized_left)
             .unwrap();
         assert!(matches!(outcome, BeginShow::Appended { label: ref l } if l == &label));
 
@@ -2790,12 +2726,12 @@ mod tests {
         let restored = store.refit_all(&side_by_side)[0].1;
         assert_eq!((restored.x, restored.y), (settled.x, settled.y));
 
-        // Restart with saved placement opens on the left monitor at the saved spot.
+        // Restart with saved placement opens on the left monitor even when its work area changed.
         let mut restarted = StickerStore::new();
         restarted.set_preferred_placement(saved);
         let req3 = validate_request(&request("req-m3", "After restart?")).unwrap();
         let BeginShow::Created { label: rlabel, bounds: rbounds } = restarted
-            .begin_show(req3, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &side_by_side)
+            .begin_show(req3, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &resized_left)
             .unwrap()
         else { panic!("expected created on restart") };
         assert_eq!((rbounds.x, rbounds.y), (settled.x, settled.y));

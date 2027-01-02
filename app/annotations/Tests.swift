@@ -643,24 +643,19 @@ struct Tests {
         // height mismatch, mixed scale, narrow display, and outer edges.
         let primary = DisplayArea(id: 1,
                                   frame: NSRect(x: 0, y: 0, width: 1440, height: 900),
-                                  visible: NSRect(x: 8, y: 8, width: 1424, height: 860),
-                                  scale: 2.0)
+                                  visible: NSRect(x: 8, y: 8, width: 1424, height: 860))
         let rightTall = DisplayArea(id: 2,
                                     frame: NSRect(x: 1440, y: -120, width: 1920, height: 1080),
-                                    visible: NSRect(x: 1448, y: -112, width: 1904, height: 1040),
-                                    scale: 1.0)
+                                    visible: NSRect(x: 1448, y: -112, width: 1904, height: 1040))
         let leftNeg = DisplayArea(id: 3,
                                   frame: NSRect(x: -1280, y: 120, width: 1280, height: 800),
-                                  visible: NSRect(x: -1272, y: 128, width: 1264, height: 760),
-                                  scale: 1.5)
+                                  visible: NSRect(x: -1272, y: 128, width: 1264, height: 760))
         let above = DisplayArea(id: 4,
                                 frame: NSRect(x: 0, y: 900, width: 1920, height: 1080),
-                                visible: NSRect(x: 8, y: 908, width: 1904, height: 1040),
-                                scale: 1.0)
+                                visible: NSRect(x: 8, y: 908, width: 1904, height: 1040))
         let narrow = DisplayArea(id: 5,
                                  frame: NSRect(x: 1440, y: 0, width: 300, height: 900),
-                                 visible: NSRect(x: 1448, y: 8, width: 284, height: 860),
-                                 scale: 1.0)
+                                 visible: NSRect(x: 1448, y: 8, width: 284, height: 860))
 
         // Side-by-side right (mixed scale 2x -> 1x): seam straddle does NOT jump, release settles inside right.
         let straddleRight = NSRect(x: 1260, y: 500, width: 402, height: 42)
@@ -781,9 +776,10 @@ struct Tests {
         let reopenedFrame = stack.header.frame
         stack.finish("test")
 
-        // Reopen / restart with the same store -> restores onto leftNeg at saved position.
+        // Reopen / restart with a different primary owner still reads the single shared placement.
+        let otherOwner = try PendingStickers(display: 3, root: root)
         stack = try StickerStack(items: [Note(id: "m3", text: "After reopen?", x: 0, y: 0)], agent: "Agent",
-                                 screen: screen, store: store, owner: 1, displays: { activeDisplays })
+                                 screen: screen, store: otherOwner, owner: 3, displays: { activeDisplays })
         try check(leftNeg.visible.contains(stack.header.frame) &&
                   stack.header.frame.minX == reopenedFrame.minX &&
                   stack.visibleIDs.allSatisfy { leftNeg.visible.contains(stack.cards[$0]!.frame) },
@@ -791,7 +787,7 @@ struct Tests {
         stack.finish("test")
 
         // Corrupt placement file is ignored safely.
-        let corrupt = root.appendingPathComponent("1.placement")
+        let corrupt = root.appendingPathComponent("placement.json")
         try Data("not-json".utf8).write(to: corrupt)
         try check(store.loadPlacement() == nil, "corrupt placement accepted")
         try Data(#"{"display":2,"x":1e309,"y":0}"#.utf8).write(to: corrupt)
@@ -996,7 +992,7 @@ struct Tests {
         peerStack.finish("test")
         let area = screen.visibleFrame.insetBy(dx:8,dy:8)
         let sole = DisplayArea(id: (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
-                               frame: screen.frame, visible: area, scale: screen.backingScaleFactor)
+                               frame: screen.frame, visible: area)
         let loose = try StickerStack(items:[items[0],items[2]],agent:"Agent",screen:screen, displays: { [sole] })
         let chip = loose.header, handle = chip.contentView as! StickerView
         let home = chip.frame

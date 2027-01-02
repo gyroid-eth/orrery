@@ -217,7 +217,7 @@ final class PendingStickers {
         guard lstat(root.path,&info) == 0, info.st_uid == getuid(),
               info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o077 == 0 else { throw failure }
         file = root.appendingPathComponent("\(display).pending")
-        placementFile = root.appendingPathComponent("\(display).placement")
+        placementFile = root.appendingPathComponent("placement.json")
         context = Data("stickers-v1-\(display)".utf8)
         let flags = O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_EXLOCK
         let owner = open(file.path+".lock",flags | O_CREAT | O_NONBLOCK,0o600)

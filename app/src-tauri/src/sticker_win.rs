@@ -966,23 +966,17 @@ pub fn sticker_ui(
                 .unwrap_or(0.0);
             let ended = payload_bool(&payload, "ended");
             let monitors = model_monitors(&app);
-            let (bounds, scale_changed, saved) = {
+            let (bounds, saved) = {
                 let mut store = lock(&state.inner.store)?;
                 let bounds = store
                     .move_window_drag(&label, dx, dy, ended, &monitors)
                     .ok_or_else(|| "sticker window is no longer active".to_owned())?;
-                let scale_changed = ended && store.take_drag_scale_change(&label, &monitors);
                 let saved = ended.then(|| store.preferred_placement().cloned()).flatten();
-                (bounds, scale_changed, saved)
+                (bounds, saved)
             };
             sticker_win32::set_bounds(&window, logical_rect(bounds))?;
             if let Some(placement) = saved {
                 save_placement(&app, &placement);
-            }
-            if scale_changed {
-                let _ = window.eval(
-                    "window.OrreryStickers && window.OrreryStickers.reemitLayout && window.OrreryStickers.reemitLayout();",
-                );
             }
             Ok(json!({"x": bounds.x, "y": bounds.y}))
         }
