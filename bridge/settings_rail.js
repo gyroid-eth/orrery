@@ -19,11 +19,12 @@ var ORDER_KEY='oc-settings-order';
 // Draw order for a sheet with no saved order. A block missing from a saved
 // order (an older cockpit, or one whose script mounts late) is appended after
 // the saved ones rather than dropped.
-var BLOCKS=Object.freeze(['text-size','getting-started','appearance','browser','phone','usage','protected-folders','connections','terminal','voice','orrery']);
+var BLOCKS=Object.freeze(['text-size','getting-started','appearance','worktrees','browser','phone','usage','protected-folders','connections','terminal','voice','orrery']);
 var LABELS=Object.freeze({
   'text-size':'Text size',
   'getting-started':'Getting started',
   'appearance':'Appearance',
+  'worktrees':'Worktrees',
   'browser':'Browser',
   'phone':'Phone',
   'usage':'Usage',
@@ -416,10 +417,29 @@ function mount(){
     if(event.key===ORDER_KEY||event.key===null)resync();
   });
 
+  // The dashboard owns the control and shared preference. Older versions omit both.
+  async function translationSettings(){
+    try{
+      await import('/network/worktree_translation.js');
+      var api=root.OrreryTitleSettings;
+      if(!api || !await api.supported(false))return;
+      var section=sectionFor('worktrees');
+      if(!section){
+        section=doc.createElement('section');
+        section.dataset.settingsBlock='worktrees';
+        section.dataset.settingsLabel='Worktrees';
+        section.innerHTML='<div class="settings-section-title">Worktrees</div><div class="settings-row"></div>';
+        body.appendChild(section);
+      }
+      api.mount(section.lastElementChild,false);
+    }catch(_){ /* Optional dashboard capability. */ }
+  }
+
   // Rebuild once more when the sheet opens: a block may have arrived while the
   // popover was closed and the observer was quiet.
   popover.addEventListener('toggle',function(event){
     if(event.newState!=='open')return;
+    translationSettings();
     watch();
     applyFind();
   });

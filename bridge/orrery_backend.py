@@ -5293,7 +5293,7 @@ WORKTREE_READS = frozenset(("/api/worktrees/inventory", "/api/worktrees/revision
 async def proxy_local_git(request: web.Request, upstream: URL) -> web.Response:
     """Only opt in to a local Git check for a direct, same-origin request."""
     target = upstream.path
-    title = target == "/api/worktrees/title"
+    title = target in ("/api/worktrees/title", "/api/worktrees/translate")
     peers = target == "/api/worktrees/peers"
     card = target == "/api/unpushed-work"
     header = "X-Orrery-Unpushed-Work" if card else "X-Orrery-Worktrees"
@@ -5313,7 +5313,7 @@ async def proxy_local_git(request: web.Request, upstream: URL) -> web.Response:
         if request.raw_path != target:
             return web.json_response({"error": "invalid_request"}, status=400, headers=no_store)
         # Preserve the original JSON for Telemetry's duplicate-key and revision checks.
-        limit = 4096
+        limit = 65536 if target == "/api/worktrees/translate" else 4096
         if request.content_length is not None and request.content_length > limit:
             return web.json_response({"error": "payload_too_large"}, status=413, headers=no_store)
         body = bytearray()
@@ -5372,10 +5372,10 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
     upstream = URL(url)
     if upstream.path in WORKTREE_READS or upstream.path in {
             "/api/spawn-worktrees", "/api/unpushed-work", "/api/worktrees", "/api/worktrees/detail",
-            "/api/worktrees/history", "/api/worktrees/peers", "/api/worktrees/title"}:
+            "/api/worktrees/history", "/api/worktrees/peers", "/api/worktrees/title", "/api/worktrees/translate"}:
         return await proxy_local_git(request, upstream)
     # Export belongs exclusively to the authenticated peer relay.
-    if re.fullmatch(r"/+api/+worktrees/+(?:title|history|inventory|revision|(?:peers|export)(?:/+revision)?)/*", upstream.path):
+    if re.fullmatch(r"/+api/+worktrees/+(?:title|translate|history|inventory|revision|(?:peers|export)(?:/+revision)?)/*", upstream.path):
         return web.json_response({"error": "request_denied"}, status=403)
     if upstream.path == "/api/browser-prefs":
         return await proxy_browser_prefs(request)

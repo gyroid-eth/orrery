@@ -1936,6 +1936,16 @@
   .settings-popover.rail-dragging .settings-rail-item{cursor:grabbing}
   .settings-popover.rail-dragging .settings-rail{user-select:none}
   .settings-stage{min-width:0;padding:16px 20px 22px;overflow-y:auto;overscroll-behavior:contain}
+  .title-picker{margin-top:12px;--spawn-control-surface:var(--hair)}
+  .title-picker .spawn-segment{display:flex;flex-wrap:wrap}
+  .title-picker .spawn-segment button{white-space:nowrap}
+  .title-picker .spawn-segment:has(:nth-child(6)) button{flex-basis:30%}
+  .title-picker .spawn-segment button{border:0;background:none;border-radius:8px;flex:1;
+    color:var(--ink-dim);padding:9px 6px;font:13px var(--rail-sans);cursor:pointer}
+  .title-picker .spawn-segment button[aria-pressed=true]{background:var(--panel);color:var(--ink)}
+  .title-picker .model-choices{max-height:31vh;overflow:auto;margin:8px 0;font-size:14px}
+  .title-picker [hidden]{display:none!important}
+  .wt-translation-setting .settings-help{color:var(--ink-dim);font-size:12px}
   .settings-body>section{display:none}
   .settings-body>section[data-active="true"]{display:block}
   .settings-body>section[data-search-hidden="true"]{display:none}
