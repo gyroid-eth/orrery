@@ -2833,6 +2833,13 @@ class TmuxControlBridge:
                     return outcome('refused', 'pane-changed')
                 if before.mcp_preparing:
                     return outcome('refused', 'antigravity-mcp-preparing')
+                if normal_prompt and (before.editor or first_editor) == 'codex' and text.lstrip().startswith('/'):
+                    resolve = getattr(self, 'codex_skill_prompt', None)
+                    if resolve:
+                        text = await asyncio.to_thread(resolve, text)
+                    token = text.split(None, 1)[0].casefold()
+                    if any(cmd.startswith(token) and cmd != token for cmd in submission.SENSITIVE_SLASH_COMMANDS):
+                        return outcome('refused', 'unsafe-slash-prefix')
                 if mode in {'queue-status', 'promote'}:
                     # Codex and dsh drop the space after a recalled prompt, so @name (or
                     # $skill in Codex) opens a completion and the text stays unsent.

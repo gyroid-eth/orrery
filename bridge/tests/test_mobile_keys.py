@@ -26,6 +26,9 @@ def coordinator(tmp_path):
         return SimpleNamespace(lines=['terminal line'])
 
     bridge.capture_mobile_preview = capture
+    async def observe(args, **kwargs):
+        return ['terminal line'], bridge._approval_generation('%3')
+    bridge._approval_command_locked = observe
 
     class Resolver:
         def read(self, b, p, deadline):
@@ -61,6 +64,32 @@ def test_keys_sends_whitelisted_tmux_name(tmp_path):
         c.close()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('selected', ['/logout','/login','/new','/quit','/exit','/clear'])
+@pytest.mark.parametrize('exact', [True,False])
+async def test_enter_checks_visible_command(tmp_path, selected, exact):
+    mobile, bridge, writes, c = coordinator(tmp_path)
+    scope = dict(contract=mobile.CONTRACT, owner='fixture@example.invalid', reader_epoch='b'*32)
+    scope['epoch'] = (await c.request('capability', scope))['epoch']
+    choice = (await c.request('targets', dict(scope, name='FixtureCurie')))['targets'][0]['choice']
+    preview = await c.request('preview', dict(scope, choice=choice))
+    draft = selected if exact else selected[:4] if selected.startswith('/log') else selected[:-1]
+    async def observe(args, **kwargs):
+        if args[0]=='capture-pane':
+            return [f'\x1b[1;7m› {selected}  Account or session\x1b[0m', '', '› '+draft], bridge._approval_generation('%3')
+        return [f'/tmp/fixture.sock\t100\t%3\t200\t2\t0\t{len(draft)+2}\t1\tcodex']
+    bridge._approval_command_locked = observe
+    payload = dict(scope,choice=choice,revision=preview['target']['revision'],key='enter')
+    if exact:
+        assert (await c.request('keys',payload))['state']=='accepted'
+        assert len(writes)==1 and b'Enter' in writes[0]
+    else:
+        with pytest.raises(mobile.InputRefused,match='input_command_mismatch'):
+            await c.request('keys',payload)
+        assert not writes
+    c.close()
 
 
 def test_unknown_key_is_refused_before_any_write(tmp_path):

@@ -1620,6 +1620,21 @@ class WindowSizeSnapshot:
 class SessionTmuxBridge(TmuxControlBridge):
     """The proven v1 bridge, scoped to one named v2 session."""
 
+    def codex_skill_prompt(self, text):
+        # Same user-level source as /skills without starting an app server.
+        # Workspace-only skills still require an explicit $ invocation.
+        from codex_skill_catalog import SKILL_NAME
+        from pane_submission import SENSITIVE_SLASH_COMMANDS
+        token = text.split(None, 1)[0]
+        name = token[1:]
+        if (not token.startswith('/') or not SKILL_NAME.fullmatch(name)
+                or token.casefold() in SENSITIVE_SLASH_COMMANDS
+                or any(item['name'] == name.casefold() for item in _BUILTIN_SLASH['codex'])):
+            return text
+        root = os.environ.get('CODEX_HOME')
+        skills = Path(root).expanduser() / 'skills' if root else Path(SKILL_SOURCES['codex']['dir'])
+        return text.replace('/', '$', 1) if (skills / name / 'SKILL.md').is_file() else text
+
     async def broadcast(self, payload: dict[str, Any]) -> None:
         event = dict(payload)
         event.setdefault("session", self.config.session)
