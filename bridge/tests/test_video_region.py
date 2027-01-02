@@ -327,7 +327,7 @@ def test_video_pins(cockpit,program):
             wait('!movie.seeking')
             if program=='codex':
                 # Reproduce the Mac ordering, even if the native event ran first.
-                wait('Math.abs(presented-3.3)<.001')
+                wait('Math.abs(presented-10/3)<.001')
                 js("movie.dispatchEvent(new Event('seeking'))")
             assert js("!!document.querySelector('.conversation-video-range')")
             js("""(()=>{const speed=document.querySelector('.conversation-video-speed');
